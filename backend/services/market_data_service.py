@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 from decimal import Decimal
 from typing import Optional
 
@@ -745,6 +745,97 @@ class MarketDataService:
         if quote is None:
             return None
         return self._borsa_price_per_eur(quote), self._parse_btpfacile_quote_date(html)
+
+    # Italian month abbreviations used in the embedded chart labels ('24 nov')
+    _IT_MONTHS = {
+        "gen": 1, "feb": 2, "mar": 3, "apr": 4, "mag": 5, "giu": 6,
+        "lug": 7, "ago": 8, "set": 9, "ott": 10, "nov": 11, "dic": 12,
+    }
+
+    @classmethod
+    def _parse_btpfacile_history(cls, html: str, start: datetime, end: datetime) -> list[dict]:
+        """Parse the embedded Chart.js daily quote series from a btpfacile per-ISIN
+        page into standard {date, open, high, low, close, volume} rows.
+
+        The page carries `labels : ['29 lug', ...]` and `datasets[0].data : ['99.78', ...]`
+        (dot-decimal % of nominal). Labels are Italian 'D mon' without a year; the
+        year is inferred from the page's 'ultimo aggiornamento prezzo' timestamp,
+        walking backwards from the last label and handling Dec→Jan rollover.
+        Quotes are normalized ÷100 (EUR per EUR of nominal), OHLC = close, volume 0.
+        Rows outside [start, end] or unparseable are dropped. Returns [] when the
+        chart is missing or the year inference is implausible (>1 year from the
+        quote timestamp)."""
+        m = re.search(r'labels\s*:\s*\[(.*?)\]', html, re.DOTALL)
+        if not m:
+            return []
+        labels = re.findall(r"'([^']+)'", m.group(1))
+        if not labels:
+            return []
+        m = re.search(r'datasets\s*:\s*\[.*?data\s*:\s*\[(.*?)\]', html, re.DOTALL)
+        if not m:
+            return []
+        quotes = re.findall(r"'([^']+)'", m.group(1))
+        if not quotes or len(quotes) != len(labels):
+            return []
+
+        ref = cls._parse_btpfacile_quote_date(html)
+        if ref is None:
+            return []
+
+        n = len(labels)
+        dates: list[Optional[date]] = [None] * n
+        year = ref.year
+        prev_month: Optional[int] = None
+        for i in range(n - 1, -1, -1):
+            lm = re.match(r'(\d{1,2})\s+([a-z]{3})', labels[i].strip().lower())
+            if not lm:
+                continue
+            day = int(lm.group(1))
+            month = cls._IT_MONTHS.get(lm.group(2))
+            if month is None:
+                continue
+            if prev_month is not None and month > prev_month:
+                year -= 1  # Dec→Jan rollover walking backwards
+            prev_month = month
+            try:
+                d = date(year, month, day)
+            except ValueError:
+                continue
+            if abs((d - ref.date()).days) > 365:
+                return []  # implausible year inference → whole chart unparseable
+            dates[i] = d
+
+        rows: list[dict] = []
+        for i in range(n):
+            d = dates[i]
+            if d is None or not (start.date() <= d <= end.date()):
+                continue
+            try:
+                q = float(quotes[i])
+            except ValueError:
+                continue
+            if not 10.0 <= q <= 300.0:
+                continue
+            close = q / 100.0
+            rows.append({
+                "date": d.isoformat(),
+                "open": close, "high": close, "low": close,
+                "close": close, "volume": 0,
+            })
+        return rows
+
+    async def _btpfacile_history(self, isin: str, start: datetime, end: datetime) -> list[dict]:
+        """Daily quote history for a BTP ISIN from the btpfacile per-ISIN page's
+        embedded Chart.js series (add-btpfacile-btp-fallback §5). Dual-ISIN
+        placement ISINs resolve to their market ISIN before fetching. Any failure
+        → [] and the caller falls through to Yahoo/Polygon."""
+        market = self._market_isin((isin or "").upper())
+        if not market:
+            return []
+        html = await self._btpfacile_page(market)
+        if html is None:
+            return []
+        return self._parse_btpfacile_history(html, start, end)
 
     # ─── Borsa Italiana ETFPlus (ETFs priced by ISIN) ─────────────────────
 

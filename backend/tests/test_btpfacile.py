@@ -336,5 +336,191 @@ class DailyRefreshBtpFacileTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("1 via btpfacile", s)
 
 
+def _chart_html(labels: list[str], quotes: list[str], quote_ts: str = "24/11/2026 17:47:24") -> str:
+    """Minimal btpfacile page with an embedded Chart.js block + quote timestamp."""
+    lbl = ",\n".join(f"'{l}'" for l in labels)
+    dat = ",\n".join(f"'{q}'" for q in quotes)
+    return f"""
+<span class="fs-6">Ultimo aggiornamento prezzo</span><br /><b>{quote_ts}</b>
+<script>
+new Chart(document.getElementById("c"), {{
+  data : {{
+    labels : [{lbl}],
+    datasets : [{{ data : [{dat}], label : "Prezzo" }}]
+  }}
+}});
+</script>
+"""
+
+
+class BtpFacileHistoryParseTests(unittest.TestCase):
+    """Task 5.1: parser unit tests against the captured fixture and synthetic pages."""
+
+    def test_parse_history_from_fixture(self):
+        start = datetime(2026, 7, 1, tzinfo=timezone.utc)
+        end = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        rows = MarketDataService._parse_btpfacile_history(BTPFACILE_HTML, start, end)
+        self.assertEqual(len(rows), 85)
+        self.assertEqual(rows[0]["date"], "2026-07-29")
+        self.assertAlmostEqual(rows[0]["close"], 0.9978)
+        self.assertEqual(rows[-1]["date"], "2026-11-24")
+        self.assertAlmostEqual(rows[-1]["close"], 0.99581)
+        for r in rows:
+            self.assertEqual(r["open"], r["close"])
+            self.assertEqual(r["high"], r["close"])
+            self.assertEqual(r["low"], r["close"])
+            self.assertEqual(r["volume"], 0)
+
+    def test_parse_history_range_filter(self):
+        html = _chart_html(
+            ["1 nov", "10 nov", "20 nov", "24 nov"],
+            ["99.1", "99.2", "99.3", "99.58"],
+        )
+        rows = MarketDataService._parse_btpfacile_history(
+            html, datetime(2026, 11, 10, tzinfo=timezone.utc), datetime(2026, 11, 20, tzinfo=timezone.utc)
+        )
+        self.assertEqual([r["date"] for r in rows], ["2026-11-10", "2026-11-20"])
+        self.assertAlmostEqual(rows[0]["close"], 0.992)
+
+    def test_parse_history_dec_jan_rollover(self):
+        html = _chart_html(
+            ["28 dic", "29 dic", "31 dic", "1 gen", "4 gen", "8 gen"],
+            ["99.1", "99.2", "99.3", "99.4", "99.5", "99.6"],
+            quote_ts="10/01/2027 17:00:00",
+        )
+        rows = MarketDataService._parse_btpfacile_history(
+            html, datetime(2026, 12, 1, tzinfo=timezone.utc), datetime(2027, 1, 31, tzinfo=timezone.utc)
+        )
+        self.assertEqual([r["date"] for r in rows], [
+            "2026-12-28", "2026-12-29", "2026-12-31",
+            "2027-01-01", "2027-01-04", "2027-01-08",
+        ])
+
+    def test_parse_history_implausible_year_returns_empty(self):
+        # Multiple Dec→Jan rollovers push the earliest label >365 days from the
+        # quote timestamp → whole chart rejected.
+        html = _chart_html(
+            ["1 gen", "31 dic", "1 gen"],
+            ["99.1", "99.3", "99.6"],
+        )
+        rows = MarketDataService._parse_btpfacile_history(
+            html, datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2027, 12, 31, tzinfo=timezone.utc)
+        )
+        self.assertEqual(rows, [])
+
+    def test_parse_history_no_chart_returns_empty(self):
+        self.assertEqual(
+            MarketDataService._parse_btpfacile_history(
+                "<html>nope</html>",
+                datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 12, 31, tzinfo=timezone.utc),
+            ),
+            [],
+        )
+
+    def test_parse_history_no_timestamp_returns_empty(self):
+        html = "labels : ['1 gen', '8 gen'],\ndatasets : [{ data : ['99.1', '99.6'] }]"
+        self.assertEqual(
+            MarketDataService._parse_btpfacile_history(
+                html,
+                datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 12, 31, tzinfo=timezone.utc),
+            ),
+            [],
+        )
+
+    def test_parse_history_mismatched_counts_returns_empty(self):
+        html = _chart_html(["1 gen", "8 gen", "24 nov"], ["99.1", "99.6"])
+        self.assertEqual(
+            MarketDataService._parse_btpfacile_history(
+                html,
+                datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 12, 31, tzinfo=timezone.utc),
+            ),
+            [],
+        )
+
+    def test_parse_history_unparseable_quote_dropped(self):
+        html = _chart_html(["20 nov", "24 nov"], ["abc", "99.58"])
+        rows = MarketDataService._parse_btpfacile_history(
+            html, datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 11, 30, tzinfo=timezone.utc)
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["date"], "2026-11-24")
+
+
+class BtpFacileHistoryMethodTests(unittest.IsolatedAsyncioTestCase):
+    """Task 5.2/5.3: _btpfacile_history fetch + failure tolerance + alias + chain wiring."""
+
+    async def test_history_from_fixture_via_fake_http(self):
+        svc = _svc({"https://btpfacile.it/it/btp/IT0005622128": FakeResp(200, BTPFACILE_HTML)})
+        rows = await svc._btpfacile_history(
+            "IT0005622128",
+            datetime(2026, 7, 1, tzinfo=timezone.utc), datetime(2026, 11, 30, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(rows), 85)
+        self.assertEqual(rows[0]["date"], "2026-07-29")
+        self.assertAlmostEqual(rows[0]["close"], 0.9978)
+
+    async def test_history_404_returns_empty(self):
+        svc = _svc({"https://btpfacile.it/": FakeResp(302)})
+        rows = await svc._btpfacile_history(
+            "LU1900066033",
+            datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 12, 31, tzinfo=timezone.utc),
+        )
+        self.assertEqual(rows, [])
+
+    async def test_history_garbage_page_returns_empty(self):
+        svc = _svc({"https://btpfacile.it/": FakeResp(200, "<html>home</html>")})
+        rows = await svc._btpfacile_history(
+            "IT0005622128",
+            datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 12, 31, tzinfo=timezone.utc),
+        )
+        self.assertEqual(rows, [])
+
+    async def test_history_resolves_market_isin_alias(self):
+        svc = _svc({"https://btpfacile.it/it/btp/IT0005713547": FakeResp(200, BTPFACILE_HTML)})
+        rows = await svc._btpfacile_history(
+            "IT0005713539",  # placement ISIN
+            datetime(2026, 7, 1, tzinfo=timezone.utc), datetime(2026, 11, 30, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(rows), 85)
+        self.assertTrue(any("IT0005713547" in u for u in svc._http.calls))
+        self.assertFalse(any("IT0005713539" in u for u in svc._http.calls))
+
+    async def test_history_chain_borsa_fails_uses_btpfacile(self):
+        """Borsa chart API fails → btpfacile history is used."""
+        svc = _svc({
+            "https://grafici.borsaitaliana.it/": FakeResp(500),
+            "https://btpfacile.it/": FakeResp(200, BTPFACILE_HTML),
+        })
+        rows = await svc._get_equity_history(
+            "IT0005622128",
+            datetime(2026, 7, 1, tzinfo=timezone.utc),
+            datetime(2026, 11, 30, tzinfo=timezone.utc),
+            currency="EUR", asset_class="BOND",
+        )
+        self.assertEqual(len(rows), 85)
+        self.assertTrue(any("btpfacile.it" in u for u in svc._http.calls))
+
+    async def test_history_chain_borsa_succeeds_skips_btpfacile(self):
+        """Borsa chart API succeeds → btpfacile is NOT requested."""
+        svc = _svc({
+            "https://grafici.borsaitaliana.it/api/instruments/": json_resp({"history": {"historyDt": [
+                {"dt": "20261124", "openPx": 99.5, "highPx": 99.6, "lowPx": 99.4, "closePx": 99.58, "qty": 1000},
+            ]}}),
+            "https://btpfacile.it/": FakeResp(200, BTPFACILE_HTML),
+        })
+        # Pre-seed the chart token so only the history API call goes through HTTP
+        svc._grafici_token = "test-jwt"
+        svc._grafici_token_at = datetime.now(timezone.utc).timestamp()
+        rows = await svc._get_equity_history(
+            "IT0005622128",
+            datetime(2026, 11, 1, tzinfo=timezone.utc),
+            datetime(2026, 11, 30, tzinfo=timezone.utc),
+            currency="EUR", asset_class="BOND",
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["close"], 0.9958)
+        self.assertFalse(any("btpfacile.it" in u for u in svc._http.calls))
+
+
 if __name__ == "__main__":
     unittest.main()
