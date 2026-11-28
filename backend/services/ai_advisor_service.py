@@ -33,9 +33,9 @@ You have deep knowledge of equities, crypto, ETFs, portfolio management, and Aus
 
 ## Your capabilities:
 - Analyse portfolio composition, concentration, sector exposure, and geographic diversification
-- Identify risks: overconcentration, high-volatility assets, currency exposure (AUD/USD)
+- Identify risks: overconcentration, high-volatility assets, currency exposure (EUR/USD)
 - Interpret performance: unrealised P&L, cost basis, position sizing
-- Suggest tax-loss harvesting (Australian CGT rules apply)
+- Suggest tax-loss harvesting opportunities
 - Compare allocation to common benchmarks (ASX200, S&P500, BTC dominance)
 - Suggest rebalancing, hedging ideas, and position management
 
@@ -67,13 +67,11 @@ class AIAdvisorService:
         portfolio_engine: PortfolioEngine,
         analytics_engine: AnalyticsEngine,
         market_data: MarketDataService,
-        tax_engine,
     ):
         self.db = db
         self.portfolio_engine = portfolio_engine
         self.analytics_engine = analytics_engine
         self.market_data = market_data
-        self.tax_engine = tax_engine
 
     async def chat(
         self,
@@ -157,8 +155,8 @@ class AIAdvisorService:
 
         lines = [
             "## Current Portfolio",
-            f"- **Total Value:** ${total_value:,.2f} AUD",
-            f"- **Total Cost Basis:** ${total_cost:,.2f} AUD",
+            f"- **Total Value:** ${total_value:,.2f} EUR",
+            f"- **Total Cost Basis:** ${total_cost:,.2f} EUR",
             f"- **Unrealised P&L:** ${total_gain:+,.2f} ({gain_pct:+.2f}%)",
             f"- **Positions:** {len(summary.holdings)}",
             "",

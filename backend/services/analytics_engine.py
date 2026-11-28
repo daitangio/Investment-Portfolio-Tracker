@@ -90,7 +90,7 @@ class AnalyticsEngine:
         benchmark_symbol: str = "SPY",
         cost_basis_method: str = "FIFO",
         account_ids: list[str] | None = None,
-        display_currency: str = "AUD",
+        display_currency: str = "EUR",
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> AnalyticsBundle:
@@ -338,7 +338,7 @@ class AnalyticsEngine:
     async def _build_portfolio_series(
         self, user_id: str, start: datetime, end: datetime,
         account_ids: list[str] | None = None,
-        display_currency: str = "AUD",
+        display_currency: str = "EUR",
     ) -> pd.Series:
         """
         Build daily portfolio value series.
@@ -346,7 +346,7 @@ class AnalyticsEngine:
         would replay the portfolio daily.
         """
         current = await self.portfolio_engine.get_portfolio_summary(
-            user_id=user_id, account_ids=account_ids, display_currency="AUD",
+            user_id=user_id, account_ids=account_ids, display_currency="EUR",
         )
         if not current.holdings:
             return pd.Series(dtype=float)
@@ -384,7 +384,7 @@ class AnalyticsEngine:
 
         # Build DataFrame of prices
         frames = []
-        base_ccy = "AUD"
+        base_ccy = "EUR"
         fx = FXService()
         fx_cache: dict[tuple[str, str, str], float] = {}
 
@@ -420,7 +420,7 @@ class AnalyticsEngine:
             if h.symbol in price_df.columns and h.market_value:
                 weights[h.symbol] = float(h.market_value) / total_mv if total_mv > 0 else 0
 
-        # Compute weighted portfolio value in AUD, then use a constant display
+        # Compute weighted portfolio value in EUR, then use a constant display
         # conversion so returns and gain/loss signs do not change on toggle.
         portfolio_values = pd.Series(0.0, index=price_df.index)
         for sym, w in weights.items():
@@ -430,10 +430,10 @@ class AnalyticsEngine:
 
         result = portfolio_values.dropna()
         target_ccy = FXService._normalize_currency(display_currency)
-        if target_ccy != "AUD" and not result.empty:
-            target_to_aud = await fx.get_rate_on_date(target_ccy, "AUD", end)
-            if float(target_to_aud) != 0:
-                result = result * float(Decimal("1.0") / target_to_aud)
+        if target_ccy != "EUR" and not result.empty:
+            target_to_eur = await fx.get_rate_on_date(target_ccy, "EUR", end)
+            if float(target_to_eur) != 0:
+                result = result * float(Decimal("1.0") / target_to_eur)
 
         await fx.close()
         return result
@@ -443,7 +443,7 @@ class AnalyticsEngine:
         symbol: str,
         start: datetime,
         end: datetime,
-        display_currency: str = "AUD",
+        display_currency: str = "EUR",
     ) -> pd.Series:
         benchmark_ccy = "AUD" if symbol.upper().endswith(".AX") else "USD"
         clean_symbol = symbol[:-3] if symbol.upper().endswith(".AX") else symbol
@@ -465,7 +465,7 @@ class AnalyticsEngine:
         if series.empty:
             return series
 
-        base_ccy = "AUD"
+        base_ccy = "EUR"
         target_ccy = FXService._normalize_currency(display_currency)
         fx = FXService()
         try:
@@ -479,9 +479,9 @@ class AnalyticsEngine:
                 result = series * series.index.to_series().apply(lambda d: rates[d.date().isoformat()]).to_numpy()
 
             if target_ccy != base_ccy:
-                target_to_aud = await fx.get_rate_on_date(target_ccy, base_ccy, end)
-                if float(target_to_aud) != 0:
-                    result = result * float(Decimal("1.0") / target_to_aud)
+                target_to_eur = await fx.get_rate_on_date(target_ccy, base_ccy, end)
+                if float(target_to_eur) != 0:
+                    result = result * float(Decimal("1.0") / target_to_eur)
 
             return result
         finally:
@@ -494,7 +494,7 @@ class AnalyticsEngine:
         end: datetime,
         benchmark_symbols: list[str],
         account_ids: list[str] | None = None,
-        display_currency: str = "AUD",
+        display_currency: str = "EUR",
     ) -> tuple[pd.Series, dict[str, pd.Series]]:
         """
         Build portfolio value plus benchmark curves indexed to the portfolio's

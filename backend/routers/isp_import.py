@@ -2,7 +2,7 @@
 Intesa Sanpaolo patrimonio (holdings snapshot) import router.
 
 POST /api/v1/isp-import/upload  — upload a patrimonio.xlsx, get a preview of
-                                  holdings + cash with EUR→AUD enrichment.
+                                  holdings + cash with EUR-native enrichment.
 POST /api/v1/isp-import/confirm — replace the account's previous snapshot rows
                                   with the confirmed ones.
 """
@@ -42,9 +42,9 @@ class IspHoldingResponse(BaseModel):
     market_price_per_unit: Optional[float]
     market_value: float
     currency: str
-    fx_rate_to_aud: Optional[float]
-    price_per_unit_aud: Optional[float]
-    market_value_aud: Optional[float]
+    fx_rate_to_eur: Optional[float]
+    price_per_unit_eur: Optional[float]
+    market_value_eur: Optional[float]
     duplicate: bool = False
 
 
@@ -53,9 +53,8 @@ class IspPreviewResponse(BaseModel):
     grand_total_eur: Optional[float]
     total_rows: int
     duplicates: int
-    fx_rate_to_aud: Optional[float]
+    fx_rate_to_eur: Optional[float]
     cash_eur: float
-    cash_aud: Optional[float]
     cash_hash: str
     holdings: list[IspHoldingResponse]
 
@@ -66,8 +65,7 @@ class IspConfirmRequest(BaseModel):
     import_hashes: list[str]         # approved holding hashes (+ cash_hash)
     cash_hash: str
     cash_eur: float
-    cash_aud: Optional[float]
-    fx_rate_to_aud: Optional[float]
+    fx_rate_to_eur: Optional[float]
     holdings: list[IspHoldingResponse]
 
 
@@ -133,9 +131,8 @@ async def upload_patrimonio(
         grand_total_eur=float(preview.grand_total_eur) if preview.grand_total_eur is not None else None,
         total_rows=preview.total_rows,
         duplicates=preview.duplicates,
-        fx_rate_to_aud=float(preview.fx_rate_to_aud) if preview.fx_rate_to_aud is not None else None,
+        fx_rate_to_eur=float(preview.fx_rate_to_eur) if preview.fx_rate_to_eur is not None else None,
         cash_eur=float(preview.cash_eur),
-        cash_aud=float(preview.cash_aud) if preview.cash_aud is not None else None,
         cash_hash=preview.cash_hash,
         holdings=[
             IspHoldingResponse(
@@ -148,9 +145,9 @@ async def upload_patrimonio(
                 market_price_per_unit=float(h.market_price_per_unit) if h.market_price_per_unit is not None else None,
                 market_value=float(h.market_value),
                 currency=h.currency,
-                fx_rate_to_aud=float(h.fx_rate_to_aud) if h.fx_rate_to_aud is not None else None,
-                price_per_unit_aud=float(h.price_per_unit_aud) if h.price_per_unit_aud is not None else None,
-                market_value_aud=float(h.market_value_aud) if h.market_value_aud is not None else None,
+                fx_rate_to_eur=float(h.fx_rate_to_eur) if h.fx_rate_to_eur is not None else None,
+                price_per_unit_eur=float(h.price_per_unit_eur) if h.price_per_unit_eur is not None else None,
+                market_value_eur=float(h.market_value_eur) if h.market_value_eur is not None else None,
                 duplicate=h.duplicate,
             )
             for h in preview.holdings
@@ -183,17 +180,16 @@ async def confirm_patrimonio(
                 market_price_per_unit=Decimal(str(h.market_price_per_unit)) if h.market_price_per_unit is not None else None,
                 market_value=Decimal(str(h.market_value)),
                 currency=h.currency,
-                fx_rate_to_aud=Decimal(str(h.fx_rate_to_aud)) if h.fx_rate_to_aud is not None else None,
-                price_per_unit_aud=Decimal(str(h.price_per_unit_aud)) if h.price_per_unit_aud is not None else None,
-                market_value_aud=Decimal(str(h.market_value_aud)) if h.market_value_aud is not None else None,
+                fx_rate_to_eur=Decimal(str(h.fx_rate_to_eur)) if h.fx_rate_to_eur is not None else None,
+                price_per_unit_eur=Decimal(str(h.price_per_unit_eur)) if h.price_per_unit_eur is not None else None,
+                market_value_eur=Decimal(str(h.market_value_eur)) if h.market_value_eur is not None else None,
                 duplicate=h.duplicate,
             )
             for h in body.holdings
         ],
         cash_eur=Decimal(str(body.cash_eur)),
         cash_hash=body.cash_hash,
-        cash_aud=Decimal(str(body.cash_aud)) if body.cash_aud is not None else None,
-        fx_rate_to_aud=Decimal(str(body.fx_rate_to_aud)) if body.fx_rate_to_aud is not None else None,
+        fx_rate_to_eur=Decimal(str(body.fx_rate_to_eur)) if body.fx_rate_to_eur is not None else None,
         deposit_account=None,
         grand_total_eur=None,
         total_rows=0,

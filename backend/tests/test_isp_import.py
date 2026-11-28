@@ -149,16 +149,16 @@ class _FakeDb:
 
 
 class _FakeFX:
-    async def get_aud_rate(self, ccy, on_date=None):
+    async def get_eur_rate(self, ccy, on_date=None):
         assert ccy == "EUR"
-        return Decimal("1.60")
+        return Decimal("1.0")
 
     async def close(self):
         pass
 
 
 class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
-    async def test_preview_enriches_aud(self):
+    async def test_preview_enriches_eur(self):
         import services.isp_portfolio_import as mod
         orig = mod.FXService
         mod.FXService = lambda: _FakeFX()
@@ -168,10 +168,10 @@ class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
         finally:
             mod.FXService = orig
         self.assertEqual(len(preview.holdings), 8)
-        self.assertEqual(preview.fx_rate_to_aud, Decimal("1.60"))
-        self.assertEqual(preview.cash_aud, Decimal("16952.19"))  # 10595.12 * 1.60
+        self.assertEqual(preview.fx_rate_to_eur, Decimal("1.0"))
+        self.assertEqual(preview.cash_eur, Decimal("10595.12"))  # EUR-native, rate 1.0
         btp = next(h for h in preview.holdings if h.isin == "IT0005622128")
-        self.assertEqual(btp.price_per_unit_aud, (Decimal("1.01039081") * Decimal("1.60")).quantize(Decimal("0.000001")))
+        self.assertEqual(btp.price_per_unit_eur, Decimal("1.01039081").quantize(Decimal("0.000001")))
         self.assertEqual(preview.duplicates, 0)
 
     async def test_confirm_replace_flow(self):
@@ -186,16 +186,16 @@ class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
             mod.IspPreviewHolding(import_hash="dup-hash", isin="IT0005622128", description="BTP 15OT27 2,70%",
                                   asset_class="BOND", quantity=Decimal("10000"), price_per_unit=Decimal("1.01039081"),
                                   market_price_per_unit=Decimal("0.9955"), market_value=Decimal("9955.00"),
-                                  fx_rate_to_aud=Decimal("1.6"), price_per_unit_aud=Decimal("1.616625"),
-                                  market_value_aud=Decimal("15928.00")),
+                                  fx_rate_to_eur=Decimal("1.0"), price_per_unit_eur=Decimal("1.010391"),
+                                  market_value_eur=Decimal("9955.00")),
             mod.IspPreviewHolding(import_hash="new-hash", isin="IE00B1YZSC51", description="ISHARES CORE MSCI EU",
                                   asset_class="ETF", quantity=Decimal("295"), price_per_unit=Decimal("39.274983"),
                                   market_price_per_unit=Decimal("41.49"), market_value=Decimal("12239.55"),
-                                  fx_rate_to_aud=Decimal("1.6"), price_per_unit_aud=Decimal("62.839973"),
-                                  market_value_aud=Decimal("19583.28")),
+                                  fx_rate_to_eur=Decimal("1.0"), price_per_unit_eur=Decimal("39.274983"),
+                                  market_value_eur=Decimal("12239.55")),
         ]
         preview = mod.IspPreview(holdings=holdings, cash_eur=Decimal("10595.12"), cash_hash="cash-hash",
-                                 cash_aud=Decimal("16952.19"), fx_rate_to_aud=Decimal("1.6"),
+                                 fx_rate_to_eur=Decimal("1.0"),
                                  deposit_account=None, grand_total_eur=None, total_rows=28)
 
         # execute() call order: Account, existing hashes, [delete], per holding: Asset lookup, Price check
@@ -212,9 +212,9 @@ class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(transfer.import_hash, "new-hash")
         self.assertEqual(transfer.source, "INTESA_SNAPSHOT")
         self.assertEqual(transfer.currency, "EUR")
-        self.assertEqual(transfer.fx_rate_to_aud, Decimal("1.6"))
+        self.assertEqual(transfer.fx_rate_to_eur, Decimal("1.0"))
         self.assertEqual(transfer.transacted_at, as_of)
-        self.assertEqual(transfer.net_amount_aud, (Decimal("295") * Decimal("39.274983") * Decimal("1.6")).quantize(Decimal("0.01")))
+        self.assertEqual(transfer.net_amount_eur, (Decimal("295") * Decimal("39.274983")).quantize(Decimal("0.01")))
         deposit = next(t for t in txns if t.transaction_type == "DEPOSIT")
         self.assertEqual(deposit.net_amount, Decimal("10595.12"))
         # one Price row for the inserted holding's market price
@@ -264,7 +264,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
             mod.FXService = orig
         self.assertEqual(len(resp.holdings), 8)
         self.assertEqual(resp.cash_eur, 10595.12)
-        self.assertEqual(resp.fx_rate_to_aud, 1.6)
+        self.assertEqual(resp.fx_rate_to_eur, 1.0)
         self.assertIn("Deposito Amministrato", resp.deposit_account)
 
     async def test_confirm_unknown_account_404(self):
@@ -272,7 +272,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         from routers import isp_import
         req = isp_import.IspConfirmRequest(
             account_id="missing", as_of="2026-11-26", import_hashes=[], cash_hash="c",
-            cash_eur=0, cash_aud=None, fx_rate_to_aud=None, holdings=[],
+            cash_eur=0, fx_rate_to_eur=None, holdings=[],
         )
         fake_user = type("U", (), {"id": "u1"})()
         with self.assertRaises(HTTPException) as ctx:
@@ -294,10 +294,10 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
             import_hash="h-etf", isin="IE00B1YZSC51", description="ISHARES CORE MSCI EU",
             asset_class="ETF", quantity=Decimal("295"), price_per_unit=Decimal("39.274983"),
             market_price_per_unit=Decimal("41.49"), market_value=Decimal("12239.55"),
-            fx_rate_to_aud=Decimal("1.6"),
+            fx_rate_to_eur=Decimal("1.0"),
         )
         preview = mod.IspPreview(holdings=[holding], cash_eur=Decimal("0"), cash_hash="c",
-                                 cash_aud=None, fx_rate_to_aud=Decimal("1.6"),
+                                 fx_rate_to_eur=Decimal("1.0"),
                                  deposit_account=None, grand_total_eur=None, total_rows=1)
         db = _FakeDb([[account], [], [], []])
         await mod.confirm_snapshot(db, "u1", "acct-1", preview, as_of, {"h-etf"}, market_data=_FakeMD())

@@ -49,23 +49,19 @@ class _FakeFXService:
         c = code.upper()
         return "USD" if c in {"USDT", "USDC", "DAI", "BUSD"} else c
 
-    async def get_rate_on_date(self, from_currency, to_currency="AUD", on_date=None):
+    async def get_rate_on_date(self, from_currency, to_currency="EUR", on_date=None):
         from_c = self._normalize_currency(from_currency)
         to_c = self._normalize_currency(to_currency)
         if from_c == to_c:
             return Decimal("1.0")
-        if from_c == "USD" and to_c == "AUD":
-            return Decimal("1.7")
-        if from_c == "AUD" and to_c == "USD":
-            return Decimal("0.5882352941")
-        if from_c == "EUR" and to_c == "AUD":
-            return Decimal("1.60")
-        if from_c == "AUD" and to_c == "EUR":
-            return Decimal("0.625")  # 1/1.60
-        if from_c == "EUR" and to_c == "USD":
-            return Decimal("1.1")
         if from_c == "USD" and to_c == "EUR":
-            return Decimal("0.9090909091")  # 1/1.1
+            return Decimal("0.8")
+        if from_c == "EUR" and to_c == "USD":
+            return Decimal("1.25")
+        if from_c == "AUD" and to_c == "EUR":
+            return Decimal("0.625")
+        if from_c == "EUR" and to_c == "AUD":
+            return Decimal("1.6")
         raise AssertionError(f"Unexpected FX lookup {from_currency}/{to_currency}")
 
     async def close(self):
@@ -79,7 +75,7 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             symbol="BTC",
             name="Bitcoin",
             asset_class="CRYPTO",
-            currency="AUD",  # Simulates an imported asset record with account/native currency.
+            currency="EUR",  # Simulates an imported asset record with account/native currency.
         )
         engine = PortfolioEngine(_FakeDb([asset]), _FakeMarketData())
         state = PortfolioState(as_of=datetime(2026, 1, 2, tzinfo=timezone.utc))
@@ -94,7 +90,7 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("10000"),
             fees=Decimal("0"),
             currency="USD",
-            fx_rate_to_aud=Decimal("1.5"),
+            fx_rate_to_eur=Decimal("0.75"),
             transacted_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
         )
         sell = Transaction(
@@ -107,7 +103,7 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("20000"),
             fees=Decimal("0"),
             currency="USD",
-            fx_rate_to_aud=Decimal("1.6"),
+            fx_rate_to_eur=Decimal("0.84"),
             transacted_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         )
 
@@ -115,20 +111,20 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
         state = engine._apply_sell(state, sell, asset, "FIFO")
 
         with patch("services.portfolio_engine.FXService", _FakeFXService):
-            aud = await engine._hydrate_with_prices(state, "user", "AUD")
+            eur = await engine._hydrate_with_prices(state, "user", "EUR")
             usd = await engine._hydrate_with_prices(state, "user", "USD")
 
-        self.assertEqual(aud.holdings[0].original_currency, "USD")
-        self.assertEqual(aud.holdings[0].last_price, Decimal("51000.000000"))
-        self.assertEqual(aud.holdings[0].total_cost_basis, Decimal("9000.0000000000"))
-        self.assertEqual(aud.holdings[0].market_value, Decimal("30600.0000000000"))
-        self.assertEqual(aud.total_realized_gain_long, Decimal("6800.0000000000"))
+        self.assertEqual(eur.holdings[0].original_currency, "USD")
+        self.assertEqual(eur.holdings[0].last_price, Decimal("24000.000000"))
+        self.assertEqual(eur.holdings[0].total_cost_basis, Decimal("4500.0000000000"))
+        self.assertEqual(eur.holdings[0].market_value, Decimal("14400.0000000000"))
+        self.assertEqual(eur.total_realized_gain_long, Decimal("3720.0000000000"))
 
         self.assertEqual(usd.holdings[0].last_price, Decimal("30000.000000"))
-        # USD display: cost basis in USD directly (0.6 × 10000 = 6000), not AUD round-trip
+        # USD display: cost basis in USD directly (0.6 × 10000 = 6000), no EUR round-trip
         self.assertEqual(usd.holdings[0].total_cost_basis, Decimal("6000.0000000000"))
         self.assertEqual(usd.holdings[0].market_value, Decimal("18000.0000000000"))
-        self.assertEqual(usd.total_realized_gain_long, Decimal("4000.0000000000"))
+        self.assertEqual(usd.total_realized_gain_long, Decimal("4650.0000000000"))
 
     async def test_display_currency_toggle_preserves_unrealized_gain_sign_and_percent(self):
         asset = Asset(
@@ -151,23 +147,23 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("100"),
             fees=Decimal("0"),
             currency="USD",
-            fx_rate_to_aud=Decimal("1.0"),
+            fx_rate_to_eur=Decimal("1.0"),
             transacted_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
         )
 
         state = engine._apply_buy(state, buy, asset)
 
         with patch("services.portfolio_engine.FXService", _FakeFXService):
-            aud = await engine._hydrate_with_prices(state, "user", "AUD")
+            eur = await engine._hydrate_with_prices(state, "user", "EUR")
             usd = await engine._hydrate_with_prices(state, "user", "USD")
 
-        # Price dropped 100→80 USD. AUD display shows FX-driven gain (+36 AUD, USD weakened
-        # vs AUD from 1.0 to 1.7). USD display shows price-driven loss (-20 USD, same ccy).
-        self.assertEqual(aud.total_unrealized_gain, Decimal("36.0000000000"))
+        # Price dropped 100→80 USD. EUR display shows FX-driven loss (-36 EUR, USD weakened
+        # vs EUR from 1.0 to 0.8). USD display shows price-driven loss (-20 USD, same ccy).
+        self.assertEqual(eur.total_unrealized_gain, Decimal("-36.0000000000"))
         self.assertEqual(usd.total_unrealized_gain, Decimal("-20.0000000000"))
         self.assertEqual(usd.holdings[0].unrealized_gain, Decimal("-20.000000"))
 
-    async def test_income_without_open_holdings_converts_from_aud_base_for_display(self):
+    async def test_income_without_open_holdings_converts_from_eur_base_for_display(self):
         engine = PortfolioEngine(_FakeDb([]), _FakeMarketData({}))
         state = PortfolioState(as_of=datetime(2026, 1, 2, tzinfo=timezone.utc))
         dividend = Transaction(
@@ -178,22 +174,22 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             transaction_type="DIVIDEND",
             net_amount=Decimal("100"),
             currency="USD",
-            fx_rate_to_aud=Decimal("1.5"),
+            fx_rate_to_eur=Decimal("1.5"),
             transacted_at=datetime(2025, 6, 1, tzinfo=timezone.utc),
         )
 
         state = engine._apply_dividend(state, dividend, None)
 
         with patch("services.portfolio_engine.FXService", _FakeFXService):
-            aud = await engine._hydrate_with_prices(state, "user", "AUD")
+            eur = await engine._hydrate_with_prices(state, "user", "EUR")
             usd = await engine._hydrate_with_prices(state, "user", "USD")
 
-        self.assertEqual(aud.dividend_income, Decimal("150.0000000000"))
-        self.assertEqual(usd.dividend_income, Decimal("88.2352941176"))
+        self.assertEqual(eur.dividend_income, Decimal("150.0000000000"))
+        self.assertEqual(usd.dividend_income, Decimal("187.5000000000"))
         self.assertEqual(usd.holdings, [])
 
     async def test_eur_display_currency_conversion(self):
-        """Test that EUR display currency conversion works correctly."""
+        """EUR-native display shows native values; other displays convert from the EUR base."""
         asset = Asset(
             id="asset-eur",
             symbol="ALV.DE",
@@ -214,7 +210,6 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("80"),
             fees=Decimal("0"),
             currency="EUR",
-            fx_rate_to_aud=Decimal("1.6"),
             transacted_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
         )
 
@@ -225,7 +220,7 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
             aud = await engine._hydrate_with_prices(state, "user", "AUD")
             usd = await engine._hydrate_with_prices(state, "user", "USD")
 
-        # EUR display: values should be in EUR
+        # EUR display: values are native EUR, no conversion
         self.assertEqual(eur.holdings[0].original_currency, "EUR")
         self.assertEqual(eur.holdings[0].last_price, Decimal("100.000000"))
         self.assertEqual(eur.holdings[0].total_cost_basis, Decimal("800.000000"))
@@ -233,25 +228,21 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(eur.total_market_value, Decimal("1000.000000"))
         self.assertEqual(eur.total_cost_basis, Decimal("800.000000"))
 
-        # AUD display: EUR values converted to AUD
-        # 100 EUR * 1.6 = 160 AUD (price)
-        # 800 EUR * 1.6 = 1280 AUD (cost basis)
-        # 1000 EUR * 1.6 = 1600 AUD (market value)
+        # AUD display: EUR values converted from the EUR base via EUR→AUD 1.6
         self.assertEqual(aud.holdings[0].last_price, Decimal("160.000000"))
         self.assertEqual(aud.holdings[0].total_cost_basis, Decimal("1280.000000"))
         self.assertEqual(aud.holdings[0].market_value, Decimal("1600.000000"))
         self.assertEqual(aud.total_market_value, Decimal("1600.000000"))
         self.assertEqual(aud.total_cost_basis, Decimal("1280.000000"))
 
-        # USD display: EUR values converted to USD via AUD pivot
-        # EUR->AUD: 1.6, AUD->USD: 0.5882352941
-        # EUR->USD: 1.6 * 0.5882352941 = 0.9411764706
-        # 100 EUR * 0.9411764706 = 94.11764706 USD (price)
-        self.assertAlmostEqual(float(usd.holdings[0].last_price), 94.11764706, places=6)
+        # USD display: EUR values converted from the EUR base via EUR→USD 1.25
+        self.assertEqual(usd.holdings[0].last_price, Decimal("125.000000"))
+        self.assertEqual(usd.holdings[0].total_cost_basis, Decimal("1000.000000"))
+        self.assertEqual(usd.holdings[0].market_value, Decimal("1250.000000"))
 
 
 class _DateAwareFakeFXService:
-    """FX service where historical and current EUR→AUD rates differ, simulating
+    """FX service where historical and current USD→EUR rates differ, simulating
     real-world FX drift between acquisition date and today."""
 
     @staticmethod
@@ -259,21 +250,21 @@ class _DateAwareFakeFXService:
         c = code.upper()
         return "USD" if c in {"USDT", "USDC", "DAI", "BUSD"} else c
 
-    async def get_rate_on_date(self, from_currency, to_currency="AUD", on_date=None):
+    async def get_rate_on_date(self, from_currency, to_currency="EUR", on_date=None):
         from_c = self._normalize_currency(from_currency)
         to_c = self._normalize_currency(to_currency)
         if from_c == to_c:
             return Decimal("1.0")
-        # Historical rate (2025-06-01): 1 EUR = 1.65 AUD
-        # Current rate (2026-01-02):     1 EUR = 1.70 AUD
-        if from_c == "EUR" and to_c == "AUD":
+        # Historical rate (2025-06-01): 1 USD = 0.80 EUR
+        # Current rate (2026-01-02):     1 USD = 0.90 EUR
+        if from_c == "USD" and to_c == "EUR":
             if on_date is not None and on_date.year == 2025:
-                return Decimal("1.65")
-            return Decimal("1.70")
-        if from_c == "AUD" and to_c == "EUR":
+                return Decimal("0.80")
+            return Decimal("0.90")
+        if from_c == "EUR" and to_c == "USD":
             if on_date is not None and on_date.year == 2025:
-                return Decimal("0.6060606061")  # 1/1.65
-            return Decimal("0.5882352941")  # 1/1.70
+                return Decimal("1.25")
+            return Decimal("1.1111111111")  # 1/0.90
         raise AssertionError(f"Unexpected FX lookup {from_currency}/{to_currency} on {on_date}")
 
     async def close(self):
@@ -282,8 +273,8 @@ class _DateAwareFakeFXService:
 
 class CostBasisDisplayCurrencyTests(unittest.IsolatedAsyncioTestCase):
     """Regression: when display currency == asset currency (EUR), cost basis must
-    NOT drift due to AUD round-trip with different historical/current FX rates.
-    IT0005735201: 3000 EUR nominal at 100% → cost basis must be 3000 EUR, not 2907.60."""
+    NOT drift due to an FX round-trip with different historical/current rates.
+    IT0005735201: 3000 EUR nominal at 100% → cost basis must be 3000 EUR."""
 
     async def test_eur_cost_basis_unchanged_when_display_is_eur(self):
         asset = Asset(
@@ -306,7 +297,6 @@ class CostBasisDisplayCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("1"),  # 100% of nominal, normalized
             fees=Decimal("0"),
             currency="EUR",
-            fx_rate_to_aud=None,  # Force historical FX lookup (not stored)
             transacted_at=datetime(2025, 6, 1, tzinfo=timezone.utc),
         )
         state = engine._apply_buy(state, buy, asset)
@@ -314,7 +304,7 @@ class CostBasisDisplayCurrencyTests(unittest.IsolatedAsyncioTestCase):
         with patch("services.portfolio_engine.FXService", _DateAwareFakeFXService):
             eur = await engine._hydrate_with_prices(state, "user", "EUR")
 
-        # Cost basis in EUR display must be exactly 3000, not 3000 × 1.65/1.70 = 2911.76
+        # Cost basis in EUR display must be exactly 3000, not 3000 × 0.80/0.90 = 2666.67
         self.assertEqual(eur.holdings[0].total_cost_basis, Decimal("3000.000000"))
         self.assertEqual(eur.holdings[0].average_cost_basis, Decimal("1.000000"))
         self.assertEqual(eur.total_cost_basis, Decimal("3000.000000"))
@@ -323,8 +313,10 @@ class CostBasisDisplayCurrencyTests(unittest.IsolatedAsyncioTestCase):
         # last_price is 1.017; frontend multiplies by 100 for BOND display → 101.70
         self.assertEqual(eur.holdings[0].last_price, Decimal("1.017000"))
 
-    async def test_aud_cost_basis_uses_historical_fx(self):
-        """AUD display still uses historical FX for cost basis (correct for ATO)."""
+    async def test_usd_cost_basis_uses_historical_fx_display_leg(self):
+        """USD display of an EUR lot uses the historical EUR→USD rate at the
+        acquisition date for cost basis (frozen-rate invariant), and the current
+        rate for market value."""
         asset = Asset(
             id="asset-btp2",
             symbol="IT0005735201",
@@ -345,16 +337,17 @@ class CostBasisDisplayCurrencyTests(unittest.IsolatedAsyncioTestCase):
             price_per_unit=Decimal("1"),
             fees=Decimal("0"),
             currency="EUR",
-            fx_rate_to_aud=None,
             transacted_at=datetime(2025, 6, 1, tzinfo=timezone.utc),
         )
         state = engine._apply_buy(state, buy, asset)
 
         with patch("services.portfolio_engine.FXService", _DateAwareFakeFXService):
-            aud = await engine._hydrate_with_prices(state, "user", "AUD")
+            usd = await engine._hydrate_with_prices(state, "user", "USD")
 
-        # AUD cost basis: 3000 EUR × 1.65 (historical) = 4950 AUD
-        self.assertEqual(aud.holdings[0].total_cost_basis, Decimal("4950.000000"))
+        # Cost basis: 3000 EUR × 1.25 (historical 2025 EUR→USD) = 3750 USD
+        self.assertEqual(usd.holdings[0].total_cost_basis, Decimal("3750.000000"))
+        # Market value uses the CURRENT rate: 3051 EUR × 1.1111111111 = 3390 USD
+        self.assertEqual(usd.holdings[0].market_value, Decimal("3390.000000"))
 
 
 if __name__ == "__main__":

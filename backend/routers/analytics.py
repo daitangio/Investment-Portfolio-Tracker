@@ -136,7 +136,7 @@ async def get_analytics(
         benchmark_symbol=benchmark,
         cost_basis_method=current_user.cost_basis_method,
         account_ids=active_ids or None,
-        display_currency=currency.upper() if currency else "AUD",
+        display_currency=currency.upper() if currency else "EUR",
         start=effective_start,
         end=effective_end,
     )
@@ -251,7 +251,7 @@ async def get_portfolio_value_history(
         start,
         await _earliest_transaction_at(current_user.id, active_ids, db),
     )
-    display_ccy = currency.upper() if currency else "AUD"
+    display_ccy = currency.upper() if currency else "EUR"
     benchmark_symbols = _parse_benchmark_symbols(benchmarks)
     account_hash = hashlib.sha1(",".join(sorted(active_ids)).encode()).hexdigest()[:12]
     benchmark_key = ",".join(benchmark_symbols)

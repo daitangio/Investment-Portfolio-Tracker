@@ -127,10 +127,10 @@ export function TopBar() {
       {portfolio && (
         <div className="hidden md:flex items-center gap-6 text-sm">
           <div className="text-center">
-            <div className="text-xs text-gray-500">Net Worth{displayCurrency !== "AUD" ? ` (${displayCurrency})` : ""}</div>
+            <div className="text-xs text-gray-500">Net Worth{displayCurrency !== "EUR" ? ` (${displayCurrency})` : ""}</div>
             <div className={clsx(
               "font-semibold",
-              displayCurrency !== "AUD" ? "text-blue-300" : "text-gray-100"
+              displayCurrency !== "EUR" ? "text-blue-300" : "text-gray-100"
             )}>
               {formatCurrency(portfolio.total_market_value, false, displayCurrency)}
             </div>

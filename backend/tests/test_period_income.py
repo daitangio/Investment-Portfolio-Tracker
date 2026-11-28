@@ -5,7 +5,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from routers.portfolio import _amount_to_aud, _period_dates, _period_income
+from routers.portfolio import _amount_to_eur, _period_dates, _period_income
 
 
 class FakeFX:
@@ -13,10 +13,10 @@ class FakeFX:
     def _normalize_currency(code):
         return code.upper()
 
-    async def get_rate_on_date(self, from_currency, to_currency="AUD", on_date=None):
+    async def get_rate_on_date(self, from_currency, to_currency="EUR", on_date=None):
         if from_currency == to_currency:
             return Decimal("1")
-        if from_currency == "USD" and to_currency == "AUD":
+        if from_currency == "USD" and to_currency == "EUR":
             return Decimal("1.5")
         raise AssertionError(f"Unexpected FX pair {from_currency}/{to_currency}")
 
@@ -27,16 +27,15 @@ class FakeFX:
 def income_txn(**overrides):
     values = {
         "asset_id": "asset-1",
-        "net_amount_aud": None,
+        "net_amount_eur": None,
         "net_amount": None,
-        "net_amount_usd": None,
         "gross_amount": None,
         "tax_withheld": None,
         "quantity": None,
         "dividend_per_share": None,
         "price_per_unit": None,
-        "currency": "AUD",
-        "fx_rate_to_aud": None,
+        "currency": "EUR",
+        "fx_rate_to_eur": None,
         "transacted_at": datetime(2026, 4, 21, 2, tzinfo=timezone.utc),
     }
     values.update(overrides)
@@ -44,18 +43,18 @@ def income_txn(**overrides):
 
 
 class PeriodIncomeTests(unittest.TestCase):
-    def test_amount_to_aud_supports_aud_only_and_gross_only_imports(self):
+    def test_amount_to_eur_supports_eur_only_and_gross_only_imports(self):
         fx = FakeFX()
-        aud_only = income_txn(net_amount_aud=Decimal("-25.50"))
+        eur_only = income_txn(net_amount_eur=Decimal("-25.50"))
         gross_only = income_txn(gross_amount=Decimal("120"), tax_withheld=Decimal("20"))
 
-        self.assertEqual(asyncio.run(_amount_to_aud(aud_only, fx)), Decimal("25.50"))
-        self.assertEqual(asyncio.run(_amount_to_aud(gross_only, fx)), Decimal("100"))
+        self.assertEqual(asyncio.run(_amount_to_eur(eur_only, fx)), Decimal("25.50"))
+        self.assertEqual(asyncio.run(_amount_to_eur(gross_only, fx)), Decimal("100"))
 
     def test_period_income_sums_ledger_directly_and_keeps_assetless_income_in_total(self):
         rows = [
-            income_txn(net_amount_aud=Decimal("25.50")),
-            income_txn(asset_id=None, net_amount=Decimal("10"), currency="USD", fx_rate_to_aud=Decimal("1.5")),
+            income_txn(net_amount_eur=Decimal("25.50")),
+            income_txn(asset_id=None, net_amount=Decimal("10"), currency="USD", fx_rate_to_eur=Decimal("1.5")),
         ]
 
         class Result:
@@ -76,7 +75,7 @@ class PeriodIncomeTests(unittest.TestCase):
                 ["account"],
                 datetime(2026, 1, 1, tzinfo=timezone.utc),
                 datetime(2026, 6, 30, 23, 59, tzinfo=timezone.utc),
-                "AUD",
+                "EUR",
                 DB(),
             ))
 

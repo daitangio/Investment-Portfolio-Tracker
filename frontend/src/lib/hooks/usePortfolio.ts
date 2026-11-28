@@ -50,14 +50,14 @@ export interface PortfolioSummary {
 
 export function usePortfolioSummary(
   accountIds?: string[],
-  currency: string = "AUD",
+  currency: string = "EUR",
   period?: string,
   startDate?: string,
   endDate?: string,
 ) {
   const searchParams = new URLSearchParams();
   accountIds?.forEach((id) => searchParams.append("account_ids", id));
-  if (currency && currency !== "AUD") searchParams.set("currency", currency);
+  if (currency && currency !== "EUR") searchParams.set("currency", currency);
   if (period) searchParams.set("period", period);
   if (startDate && endDate) {
     searchParams.set("start_date", startDate);
@@ -82,8 +82,8 @@ export function useAccounts() {
   });
 }
 
-export function useNetWorth(currency: string = "AUD") {
-  const qs = currency && currency !== "AUD" ? `?currency=${currency}` : "";
+export function useNetWorth(currency: string = "EUR") {
+  const qs = currency && currency !== "EUR" ? `?currency=${currency}` : "";
   return useQuery({
     queryKey: ["portfolio", "net-worth", currency],
     queryFn: () => api.get(`/portfolio/net-worth${qs}`).then((r) => r.data),
@@ -105,9 +105,9 @@ export interface HoldingTransaction {
   dividend_per_share: number | null;
   net_amount: number | null;
   currency: string;
-  fx_rate_to_aud: number | null;
-  net_amount_aud: number | null;
-  price_per_unit_aud: number | null;
+  fx_rate_to_eur: number | null;
+  net_amount_eur: number | null;
+  price_per_unit_eur: number | null;
   ex_date: string | null;
   franking_pct: number | null;
   franking_credit: number | null;

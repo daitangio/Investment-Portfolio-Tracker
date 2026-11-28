@@ -161,7 +161,7 @@ function ExpandedDetail({ symbol, origCcy, colSpan }: { symbol: string; origCcy:
                 <th className="py-1.5 text-right font-medium">Price</th>
                 <th className="py-1.5 text-right font-medium">Fees</th>
                 <th className="py-1.5 text-right font-medium">FX Rate</th>
-                <th className="py-1.5 text-right font-medium">Value (AUD)</th>
+                <th className="py-1.5 text-right font-medium">Value (EUR)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-800/30">
@@ -171,8 +171,8 @@ function ExpandedDetail({ symbol, origCcy, colSpan }: { symbol: string; origCcy:
                 const qty = t.quantity ?? 0;
                 const price = t.price_per_unit ?? 0;
                 const fees = t.fees ?? 0;
-                const fxRate = t.fx_rate_to_aud;
-                const valueAud = t.net_amount_aud ?? t.net_amount ?? 0;
+                const fxRate = t.fx_rate_to_eur;
+                const valueEur = t.net_amount_eur ?? t.net_amount ?? 0;
 
                 return (
                   <tr key={t.id} className="text-gray-400 hover:bg-gray-800/20">
@@ -199,12 +199,12 @@ function ExpandedDetail({ symbol, origCcy, colSpan }: { symbol: string; origCcy:
                       {isIncome ? "—" : fees > 0 ? `${ccyLabel}${fees.toFixed(2)}` : "—"}
                     </td>
                     <td className="py-1.5 text-right font-mono text-gray-500">
-                      {fxRate && origCcy !== "AUD"
-                        ? `${fxRate.toFixed(4)} AUD/${origCcy}`
+                      {fxRate && origCcy !== "EUR"
+                        ? `${fxRate.toFixed(4)} EUR/${origCcy}`
                         : "—"}
                     </td>
                     <td className="py-1.5 text-right font-mono text-gray-300">
-                      A${Math.abs(valueAud).toFixed(2)}
+                      €{Math.abs(valueEur).toFixed(2)}
                     </td>
                   </tr>
                 );
@@ -221,7 +221,7 @@ function ExpandedDetail({ symbol, origCcy, colSpan }: { symbol: string; origCcy:
 export function HoldingsTable({
   holdings,
   loading = false,
-  currency = "AUD",
+  currency = "EUR",
   showTotals = true,
   showPeriodMetrics = false,
   periodLabel = "period",
@@ -301,7 +301,7 @@ export function HoldingsTable({
     return { totalValue, totalCost, totalGain, totalReturnPct, totalPeriodIncome, weightedPeriodReturn };
   }, [filtered, showTotals]);
 
-  const isToggled = currency !== "AUD";
+  const isToggled = currency !== "EUR";
   const fmtMoney = (value: number) => formatCurrency(value, false, currency);
 
   if (loading) {
@@ -371,7 +371,7 @@ export function HoldingsTable({
                 ? ((h.unrealized_gain ?? 0) / h.total_cost_basis) * 100
                 : 0);
             const returnPositive = returnPct >= 0;
-            const origCcy = h.original_currency || "AUD";
+            const origCcy = h.original_currency || "EUR";
             const market = marketLabel(h);
             const isExpanded = expandedSymbol === h.symbol;
 

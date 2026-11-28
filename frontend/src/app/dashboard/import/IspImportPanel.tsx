@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { useAccounts } from "@/lib/hooks/usePortfolio";
-import { formatAUD, formatCurrency } from "@/lib/utils/formatters";
+import { formatCurrency } from "@/lib/utils/formatters";
 import {
   Upload,
   CheckCircle,
@@ -24,9 +24,9 @@ interface IspHolding {
   market_price_per_unit: number | null;
   market_value: number;
   currency: string;
-  fx_rate_to_aud: number | null;
-  price_per_unit_aud: number | null;
-  market_value_aud: number | null;
+  fx_rate_to_eur: number | null;
+  price_per_unit_eur: number | null;
+  market_value_eur: number | null;
   duplicate: boolean;
 }
 
@@ -35,9 +35,8 @@ interface IspPreview {
   grand_total_eur: number | null;
   total_rows: number;
   duplicates: number;
-  fx_rate_to_aud: number | null;
+  fx_rate_to_eur: number | null;
   cash_eur: number;
-  cash_aud: number | null;
   cash_hash: string;
   holdings: IspHolding[];
 }
@@ -86,8 +85,7 @@ export default function IspImportPanel() {
         import_hashes: [...selected, preview.cash_hash],
         cash_hash: preview.cash_hash,
         cash_eur: preview.cash_eur,
-        cash_aud: preview.cash_aud,
-        fx_rate_to_aud: preview.fx_rate_to_aud,
+        fx_rate_to_eur: preview.fx_rate_to_eur,
         holdings: preview.holdings,
       });
       return data as IspConfirmResponse;
@@ -203,14 +201,8 @@ export default function IspImportPanel() {
               Cash:{" "}
               <span className="text-gray-200 font-medium">
                 {formatCurrency(preview.cash_eur, false, "EUR")}
-              </span>{" "}
-              ({preview.cash_aud !== null ? formatAUD(preview.cash_aud) : "—"})
-            </span>
-            {preview.fx_rate_to_aud !== null && (
-              <span className="text-xs text-gray-500">
-                EUR→AUD {preview.fx_rate_to_aud.toFixed(4)}
               </span>
-            )}
+            </span>
             {preview.duplicates > 0 && (
               <span className="text-yellow-400 text-xs">
                 {preview.duplicates} already imported
@@ -239,7 +231,6 @@ export default function IspImportPanel() {
                   <th className="px-3 py-2 text-right text-xs text-gray-500 font-medium">Qty</th>
                   <th className="px-3 py-2 text-right text-xs text-gray-500 font-medium">Cost/unit</th>
                   <th className="px-3 py-2 text-right text-xs text-gray-500 font-medium">Mkt value</th>
-                  <th className="px-3 py-2 text-right text-xs text-gray-500 font-medium">AUD value</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800/50">
@@ -282,9 +273,6 @@ export default function IspImportPanel() {
                     <td className="px-3 py-2 text-right font-mono text-xs">
                       {formatCurrency(h.market_value, false, "EUR")}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs">
-                      {h.market_value_aud !== null ? formatAUD(h.market_value_aud) : "—"}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -295,7 +283,7 @@ export default function IspImportPanel() {
             <p className="text-xs text-gray-500">
               <span className="text-gray-200 font-medium">{selected.size}</span> of{" "}
               {preview.holdings.length} positions selected (cash always included). Lots are
-              dated {asOf}; the ATO CGT discount applies after 365 days.
+              dated {asOf}.
             </p>
             <button
               onClick={() => confirmMutation.mutate()}
@@ -336,8 +324,7 @@ export default function IspImportPanel() {
             )}
           </p>
           <p className="text-xs text-gray-500">
-            Positions are dated {asOf} at their average fiscal price; CGT discount
-            applies after 365 days.
+            Positions are dated {asOf} at their average fiscal price.
           </p>
           <button
             onClick={() => {

@@ -66,7 +66,7 @@ const csvMarketLabel = (holding: { symbol: string; asset_class: string; original
 export default function DashboardPage() {
   const { displayCurrency } = useCurrency();
   const ccy = displayCurrency;
-  const isToggled = ccy !== "AUD";
+  const isToggled = ccy !== "EUR";
   const [period, setPeriod] = useState("1Y");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");

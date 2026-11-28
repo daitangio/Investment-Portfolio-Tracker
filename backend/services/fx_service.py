@@ -1,18 +1,16 @@
 """
-FX Rate Service — AUD-centric.
+FX Rate Service — EUR-centric.
 
-Fetches historical and spot exchange rates with AUD as the primary
+Fetches historical and spot exchange rates with EUR as the primary
 reporting currency. Sources:
   1. Yahoo Finance — reliable, supports historical date lookups
-  2. RBA (Reserve Bank of Australia) — fallback, authoritative for ATO
+  2. ECB (European Central Bank) — fallback, official euro reference rates
   3. Redis cache — prevents repeated API calls
-
-The ATO requires taxpayers to use a "reasonable" FX rate at the date
-of each CGT event. Yahoo Finance daily close rates are widely accepted
-as a reasonable source. RBA rates are used as fallback when available.
 """
 from __future__ import annotations
 
+import csv
+import io
 import logging
 from datetime import datetime, timezone, timedelta, date
 from decimal import Decimal
@@ -25,26 +23,19 @@ from shared.cache import cache_get, cache_set
 
 logger = logging.getLogger(__name__)
 
-# RBA series IDs (kept for fallback if RBA API becomes reachable)
-RBA_SERIES_ID = {
-    "USD": "FXRUSD",
-    "EUR": "FXREUR",
-    "GBP": "FXRGBP",
-    "JPY": "FXRJPY",
-    "CNY": "FXRCNY",
-    "CAD": "FXRCAD",
-    "HKD": "FXRHKD",
-    "SGD": "FXRSGD",
-    "NZD": "FXRNZD",
+# Currencies covered by ECB daily euro reference rates (fallback source)
+ECB_CURRENCIES = {
+    "USD", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD",
+    "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "TRY", "ILS",
+    "INR", "KRW", "MXN", "MYR", "PHP", "THB", "ZAR", "BRL", "IDR",
 }
 
 
 class FXService:
     """
-    Exchange rate service with AUD as the reporting base.
-    All rates returned as: 1 AUD = X <foreign currency>.
-    To convert foreign → AUD: aud_amount = foreign_amount / rate.
-    get_aud_rate() returns: how many AUD = 1 unit of foreign currency.
+    Exchange rate service with EUR as the reporting base.
+    All rates returned as: 1 unit of `from_currency` = X `to_currency`.
+    get_eur_rate() returns: how many EUR = 1 unit of foreign currency.
     """
 
     def __init__(self):
@@ -62,7 +53,7 @@ class FXService:
     async def get_rate_on_date(
         self,
         from_currency: str,
-        to_currency: str = "AUD",
+        to_currency: str = "EUR",
         on_date: Optional[datetime] = None,
     ) -> Decimal:
         """
@@ -135,61 +126,61 @@ class FXService:
             self._session_cache[cache_key] = last
             await cache_set(cache_key, float(last), ttl=86400 if d < today else 3600)
 
-    async def get_aud_rate(self, foreign_currency: str, on_date: Optional[datetime] = None) -> Decimal:
+    async def get_eur_rate(self, foreign_currency: str, on_date: Optional[datetime] = None) -> Decimal:
         """
-        How many AUD does 1 unit of foreign_currency cost?
-        e.g. get_aud_rate("USD") → ~1.55 (1 USD = 1.55 AUD)
+        How many EUR does 1 unit of foreign_currency cost?
+        e.g. get_eur_rate("USD") → ~0.92 (1 USD = 0.92 EUR)
         """
-        if self._normalize_currency(foreign_currency) == "AUD":
+        if self._normalize_currency(foreign_currency) == "EUR":
             return Decimal("1.0")
-        return await self.get_rate_on_date(foreign_currency, "AUD", on_date)
+        return await self.get_rate_on_date(foreign_currency, "EUR", on_date)
 
-    async def convert_to_aud(
+    async def convert_to_eur(
         self,
         amount: Decimal,
         from_currency: str,
         on_date: Optional[datetime] = None,
     ) -> tuple[Decimal, Decimal]:
         """
-        Convert an amount to AUD.
-        Returns: (aud_amount, fx_rate_used)
+        Convert an amount to EUR.
+        Returns: (eur_amount, fx_rate_used)
         """
-        if from_currency.upper() == "AUD":
+        if from_currency.upper() == "EUR":
             return amount, Decimal("1.0")
 
-        rate = await self.get_aud_rate(from_currency, on_date)
-        aud_amount = (amount * rate).quantize(Decimal("0.01"))
-        return aud_amount, rate
+        rate = await self.get_eur_rate(from_currency, on_date)
+        eur_amount = (amount * rate).quantize(Decimal("0.01"))
+        return eur_amount, rate
 
     # ─── Internal fetching ────────────────────────────────────────────────
 
     async def _fetch_rate(
         self, from_c: str, to_c: str, on_date: datetime
     ) -> Optional[Decimal]:
-        """Try Yahoo Finance first, then RBA as fallback."""
+        """Try Yahoo Finance first, then ECB as fallback."""
 
         # Yahoo Finance — primary source
         rate = await self._yahoo_rate(from_c, to_c, on_date)
         if rate:
             return rate
 
-        # RBA fallback for AUD pairs
-        if to_c == "AUD" and from_c in RBA_SERIES_ID:
-            rate = await self._rba_rate(from_c, on_date)
+        # ECB fallback for EUR pairs
+        if to_c == "EUR" and from_c in ECB_CURRENCIES:
+            rate = await self._ecb_rate(from_c, on_date)
             if rate:
                 return rate
 
-        if from_c == "AUD" and to_c in RBA_SERIES_ID:
-            rate = await self._rba_rate(to_c, on_date)
+        if from_c == "EUR" and to_c in ECB_CURRENCIES:
+            rate = await self._ecb_rate(to_c, on_date)
             if rate:
                 return Decimal("1.0") / rate
 
-        # Cross-rate via AUD for non-AUD pairs
-        if from_c != "AUD" and to_c != "AUD":
-            from_aud = await self._yahoo_rate(from_c, "AUD", on_date)
-            to_aud = await self._yahoo_rate(to_c, "AUD", on_date)
-            if from_aud and to_aud and to_aud != Decimal("0"):
-                return (from_aud / to_aud).quantize(Decimal("0.000001"))
+        # Cross-rate via EUR for non-EUR pairs
+        if from_c != "EUR" and to_c != "EUR":
+            from_eur = await self._yahoo_rate(from_c, "EUR", on_date)
+            to_eur = await self._yahoo_rate(to_c, "EUR", on_date)
+            if from_eur and to_eur and to_eur != Decimal("0"):
+                return (from_eur / to_eur).quantize(Decimal("0.000001"))
 
         return None
 
@@ -242,32 +233,31 @@ class FXService:
             return {}
 
     @retry(stop=stop_after_attempt(2), wait=wait_exponential(multiplier=1, min=1, max=5))
-    async def _rba_rate(self, foreign_currency: str, on_date: datetime) -> Optional[Decimal]:
+    async def _ecb_rate(self, foreign_currency: str, on_date: datetime) -> Optional[Decimal]:
         """
-        Fetch RBA daily exchange rate (fallback).
-        RBA publishes: 1 AUD = X foreign.
-        We return: 1 foreign = 1/X AUD.
+        Fetch ECB daily reference rate (fallback).
+        ECB publishes: 1 EUR = X foreign.
+        We return: 1 foreign = 1/X EUR.
         """
         try:
             params = {
-                "series_id": RBA_SERIES_ID[foreign_currency],
-                "start_date": (on_date - timedelta(days=7)).strftime("%Y-%m-%d"),
-                "end_date": on_date.strftime("%Y-%m-%d"),
+                "startPeriod": (on_date - timedelta(days=7)).strftime("%Y-%m-%d"),
+                "endPeriod": on_date.strftime("%Y-%m-%d"),
+                "format": "csvdata",
             }
             resp = await self._http.get(
-                "https://api.rba.gov.au/statistics/chart-data",
+                f"https://data-api.ecb.europa.eu/service/data/EXR/D.{foreign_currency}.EUR.SP00.A",
                 params=params,
                 timeout=5,
             )
             if resp.status_code == 200:
-                data = resp.json()
-                series = data.get("series", [{}])[0].get("data", [])
-                if series:
-                    aud_per_foreign_inv = float(series[-1].get("value", 0))
-                    if aud_per_foreign_inv > 0:
-                        return Decimal(str(1.0 / aud_per_foreign_inv))
+                rows = list(csv.DictReader(io.StringIO(resp.text)))
+                for row in reversed(rows):
+                    value = row.get("OBS_VALUE")
+                    if value:
+                        return Decimal(str(1.0 / float(value)))
         except Exception as e:
-            logger.debug(f"RBA API error for {foreign_currency}: {e}")
+            logger.debug(f"ECB API error for {foreign_currency}: {e}")
 
         return None
 
@@ -277,7 +267,7 @@ class FXService:
 
 # ─── Helper for batch FX enrichment ──────────────────────────────────────────
 
-async def enrich_transaction_with_aud(
+async def enrich_transaction_with_eur(
     transaction_currency: str,
     quantity: Optional[Decimal],
     price_per_unit: Optional[Decimal],
@@ -286,23 +276,23 @@ async def enrich_transaction_with_aud(
     fx_svc: Optional[FXService] = None,
 ) -> dict:
     """
-    Given a transaction in any currency, compute the AUD equivalents.
-    Returns dict with: fx_rate_to_aud, net_amount_aud, price_per_unit_aud
+    Given a transaction in any currency, compute the EUR equivalents.
+    Returns dict with: fx_rate_to_eur, net_amount_eur, price_per_unit_eur
     """
     svc = fx_svc or FXService()
     try:
-        if transaction_currency.upper() == "AUD":
+        if transaction_currency.upper() == "EUR":
             return {
-                "fx_rate_to_aud": Decimal("1.0"),
-                "net_amount_aud": net_amount,
-                "price_per_unit_aud": price_per_unit,
+                "fx_rate_to_eur": Decimal("1.0"),
+                "net_amount_eur": net_amount,
+                "price_per_unit_eur": price_per_unit,
             }
 
-        rate = await svc.get_aud_rate(transaction_currency, on_date)
+        rate = await svc.get_eur_rate(transaction_currency, on_date)
         return {
-            "fx_rate_to_aud": rate,
-            "net_amount_aud": (net_amount * rate).quantize(Decimal("0.01")) if net_amount else None,
-            "price_per_unit_aud": (price_per_unit * rate).quantize(Decimal("0.000001")) if price_per_unit else None,
+            "fx_rate_to_eur": rate,
+            "net_amount_eur": (net_amount * rate).quantize(Decimal("0.01")) if net_amount else None,
+            "price_per_unit_eur": (price_per_unit * rate).quantize(Decimal("0.000001")) if price_per_unit else None,
         }
     finally:
         if not fx_svc:

@@ -348,13 +348,13 @@ const BROKERS: BrokerInfo[] = [
       "Upload one PDF below; all trades in the file are imported at once",
     ],
     fileTypes: "PDF",
-    notes: "Each trade becomes a BUY or SELL with its execution date, price, and fees. EUR amounts are auto-converted to AUD. Re-uploading the same PDF skips duplicates.",
+    notes: "Each trade becomes a BUY or SELL with its execution date, price, and fees. Re-uploading the same PDF skips duplicates.",
   },
 ];
 
 // ─── Currency Display ─────────────────────────────────────────────────────
 
-function formatInCurrency(value: number | null | undefined, currency: string = "AUD"): string {
+function formatInCurrency(value: number | null | undefined, currency: string = "EUR"): string {
   if (value == null) return "—";
   const localeMap: Record<string, string> = {
     "AUD": "en-AU",
@@ -822,7 +822,7 @@ function AccountCard({
 }) {
   const [expanded, setExpanded] = useState(account.is_active);
   const [showManualForm, setShowManualForm] = useState(false);
-  const [manualForm, setManualForm] = useState<ManualTransactionForm>(() => initialManualForm(account.currency || "AUD"));
+  const [manualForm, setManualForm] = useState<ManualTransactionForm>(() => initialManualForm(account.currency || "EUR"));
   const queryClient = useQueryClient();
   const isActive = account.is_active;
   const txCount = transactions.length;
@@ -872,7 +872,7 @@ function AccountCard({
         quantity: latest.quantity ?? null,
         price_per_unit: latest.price_per_unit ?? null,
         net_amount: latest.net_amount,
-        currency: latest.currency || account.currency || "AUD",
+        currency: latest.currency || account.currency || "EUR",
       };
     })
     .sort((a, b) => a.next_date.localeCompare(b.next_date) || a.symbol.localeCompare(b.symbol));
@@ -910,14 +910,14 @@ function AccountCard({
         price_per_unit: parseOptionalNumber(manualForm.price_per_unit),
         fees: parseOptionalNumber(manualForm.fees) ?? 0,
         net_amount: parseOptionalNumber(manualForm.net_amount),
-        currency: manualForm.currency.trim().toUpperCase() || account.currency || "AUD",
+        currency: manualForm.currency.trim().toUpperCase() || account.currency || "EUR",
         transacted_at: new Date(`${manualForm.transacted_at}T12:00:00`).toISOString(),
         notes: manualForm.notes.trim() || undefined,
       }).then((r) => r.data);
     },
     onSuccess: async () => {
       toast.success("Transaction added");
-      setManualForm(initialManualForm(account.currency || "AUD"));
+      setManualForm(initialManualForm(account.currency || "EUR"));
       setShowManualForm(false);
       await queryClient.invalidateQueries({ queryKey: ["transactions"] });
       await queryClient.invalidateQueries({ queryKey: ["portfolio"] });

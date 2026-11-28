@@ -142,9 +142,9 @@ class IspPreviewHolding:
     market_price_per_unit: Optional[Decimal]
     market_value: Decimal
     currency: str = "EUR"
-    fx_rate_to_aud: Optional[Decimal] = None
-    price_per_unit_aud: Optional[Decimal] = None
-    market_value_aud: Optional[Decimal] = None
+    fx_rate_to_eur: Optional[Decimal] = None
+    price_per_unit_eur: Optional[Decimal] = None
+    market_value_eur: Optional[Decimal] = None
     duplicate: bool = False
 
 
@@ -153,8 +153,7 @@ class IspPreview:
     holdings: list[IspPreviewHolding]
     cash_eur: Decimal
     cash_hash: str
-    cash_aud: Optional[Decimal]
-    fx_rate_to_aud: Optional[Decimal]
+    fx_rate_to_eur: Optional[Decimal]
     deposit_account: Optional[str]
     grand_total_eur: Optional[Decimal]
     total_rows: int
@@ -307,7 +306,7 @@ async def preview_snapshot(
 
     fx = FXService()
     try:
-        rate = await fx.get_aud_rate("EUR", as_of)
+        rate = await fx.get_eur_rate("EUR", as_of)
     finally:
         await fx.close()
 
@@ -331,9 +330,9 @@ async def preview_snapshot(
             market_price_per_unit=h.market_price_per_unit,
             market_value=mv,
             currency="EUR",
-            fx_rate_to_aud=rate,
-            price_per_unit_aud=(h.price_per_unit * rate).quantize(Decimal("0.000001")) if h.price_per_unit is not None else None,
-            market_value_aud=(mv * rate).quantize(Decimal("0.01")),
+            fx_rate_to_eur=rate,
+            price_per_unit_eur=(h.price_per_unit * rate).quantize(Decimal("0.000001")) if h.price_per_unit is not None else None,
+            market_value_eur=(mv * rate).quantize(Decimal("0.01")),
             duplicate=dup,
         ))
 
@@ -343,8 +342,7 @@ async def preview_snapshot(
         holdings=holdings,
         cash_eur=snapshot.cash_eur,
         cash_hash=cash_scoped,
-        cash_aud=(snapshot.cash_eur * rate).quantize(Decimal("0.01")),
-        fx_rate_to_aud=rate,
+        fx_rate_to_eur=rate,
         deposit_account=snapshot.deposit_account,
         grand_total_eur=snapshot.grand_total_eur,
         total_rows=snapshot.total_rows,
@@ -412,7 +410,7 @@ async def confirm_snapshot(
             )
         )
 
-    fx_rate = preview.fx_rate_to_aud or Decimal("1.0")
+    fx_rate = preview.fx_rate_to_eur or Decimal("1.0")
     saved = 0
 
     for h in plan.insert:
@@ -441,9 +439,9 @@ async def confirm_snapshot(
             fees=ZERO,
             net_amount=net,
             currency="EUR",
-            fx_rate_to_aud=fx_rate,
-            net_amount_aud=(net * fx_rate).quantize(Decimal("0.01")) if net is not None else None,
-            price_per_unit_aud=h.price_per_unit_aud,
+            fx_rate_to_eur=fx_rate,
+            net_amount_eur=(net * fx_rate).quantize(Decimal("0.01")) if net is not None else None,
+            price_per_unit_eur=h.price_per_unit_eur,
             transacted_at=as_of,
             source=SOURCE,
             institution=INSTITUTION,
@@ -485,8 +483,8 @@ async def confirm_snapshot(
             price_per_unit=None,
             net_amount=preview.cash_eur,
             currency="EUR",
-            fx_rate_to_aud=fx_rate,
-            net_amount_aud=preview.cash_aud,
+            fx_rate_to_eur=fx_rate,
+            net_amount_eur=preview.cash_eur,
             transacted_at=as_of,
             source=SOURCE,
             institution=INSTITUTION,

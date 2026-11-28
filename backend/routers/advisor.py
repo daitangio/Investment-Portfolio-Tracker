@@ -15,10 +15,6 @@ from services.ai_advisor_service import AIAdvisorService
 from services.portfolio_engine import PortfolioEngine
 from services.analytics_engine import AnalyticsEngine
 from services.market_data_service import MarketDataService
-try:
-    from services.tax_engine import TaxEngine
-except ImportError:
-    TaxEngine = None  # type: ignore
 
 router = APIRouter()
 
@@ -50,8 +46,7 @@ def _get_advisor(db: AsyncSession) -> AIAdvisorService:
     market = MarketDataService()
     portfolio = PortfolioEngine(db, market)
     analytics = AnalyticsEngine(portfolio, market)
-    tax = TaxEngine(db, market)
-    return AIAdvisorService(db, portfolio, analytics, market, tax)
+    return AIAdvisorService(db, portfolio, analytics, market)
 
 
 @router.post("/chat", response_model=ChatResponse)

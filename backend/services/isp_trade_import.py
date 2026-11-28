@@ -97,9 +97,9 @@ class IspTradePreviewItem:
     currency: str = "EUR"
     executed_at: Optional[datetime] = None
     settled_at: Optional[datetime] = None
-    fx_rate_to_aud: Optional[Decimal] = None
-    net_amount_aud: Optional[Decimal] = None
-    price_per_unit_aud: Optional[Decimal] = None
+    fx_rate_to_eur: Optional[Decimal] = None
+    net_amount_eur: Optional[Decimal] = None
+    price_per_unit_eur: Optional[Decimal] = None
     duplicate: bool = False
 
 
@@ -327,7 +327,7 @@ async def preview_trades(
                 continue
             key = t.executed_at.date().isoformat()
             if key not in fx_cache:
-                fx_cache[key] = await fx.get_aud_rate("EUR", t.executed_at)
+                fx_cache[key] = await fx.get_eur_rate("EUR", t.executed_at)
     finally:
         await fx.close()
 
@@ -353,9 +353,9 @@ async def preview_trades(
             currency="EUR",
             executed_at=t.executed_at,
             settled_at=t.settled_at,
-            fx_rate_to_aud=rate,
-            net_amount_aud=(t.net_amount * rate).quantize(Decimal("0.01")) if rate else None,
-            price_per_unit_aud=(t.price_per_unit * rate).quantize(Decimal("0.000001")) if (rate and t.price_per_unit is not None) else None,
+            fx_rate_to_eur=rate,
+            net_amount_eur=(t.net_amount * rate).quantize(Decimal("0.01")) if rate else None,
+            price_per_unit_eur=(t.price_per_unit * rate).quantize(Decimal("0.000001")) if (rate and t.price_per_unit is not None) else None,
             duplicate=dup,
         ))
 
@@ -415,7 +415,7 @@ async def confirm_trades(
             if ticker:
                 asset.polygon_ticker = ticker
 
-        fx_rate = t.fx_rate_to_aud or Decimal("1.0")
+        fx_rate = t.fx_rate_to_eur or Decimal("1.0")
         txn = Transaction(
             account_id=account_id,
             user_id=user_id,
@@ -427,9 +427,9 @@ async def confirm_trades(
             fees=t.fees,
             net_amount=t.net_amount,
             currency="EUR",
-            fx_rate_to_aud=fx_rate,
-            net_amount_aud=t.net_amount_aud,
-            price_per_unit_aud=t.price_per_unit_aud,
+            fx_rate_to_eur=fx_rate,
+            net_amount_eur=t.net_amount_eur,
+            price_per_unit_eur=t.price_per_unit_eur,
             transacted_at=t.executed_at,
             settled_at=t.settled_at,
             source=SOURCE,

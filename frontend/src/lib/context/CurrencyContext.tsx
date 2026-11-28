@@ -6,7 +6,6 @@ type DisplayCurrency = "AUD" | "USD" | "EUR";
 
 interface CurrencyContextType {
   displayCurrency: DisplayCurrency;
-  toggleCurrency: () => void;
   setCurrency: (c: DisplayCurrency) => void;
 }
 
@@ -15,9 +14,9 @@ const CurrencyContext = createContext<CurrencyContextType | null>(null);
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>(() => {
     if (typeof window !== "undefined") {
-      return (localStorage.getItem("display_currency") as DisplayCurrency) || "AUD";
+      return (localStorage.getItem("display_currency") as DisplayCurrency) || "EUR";
     }
-    return "AUD";
+    return "EUR";
   });
 
   const setCurrency = useCallback((c: DisplayCurrency) => {
@@ -25,12 +24,8 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
     localStorage.setItem("display_currency", c);
   }, []);
 
-  const toggleCurrency = useCallback(() => {
-    setCurrency(displayCurrency === "AUD" ? "USD" : "AUD");
-  }, [displayCurrency, setCurrency]);
-
   return (
-    <CurrencyContext.Provider value={{ displayCurrency, toggleCurrency, setCurrency }}>
+    <CurrencyContext.Provider value={{ displayCurrency, setCurrency }}>
       {children}
     </CurrencyContext.Provider>
   );

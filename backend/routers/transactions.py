@@ -19,7 +19,7 @@ from shared.assets import get_or_create_asset
 from shared.auth import get_current_user
 from shared.cache import cache_invalidate_user
 from services.transaction_import import TransactionImporter
-from services.fx_service import enrich_transaction_with_aud
+from services.fx_service import enrich_transaction_with_eur
 
 router = APIRouter()
 
@@ -51,9 +51,9 @@ class TransactionResponse(BaseModel):
     dividend_per_share: Optional[float] = None
     net_amount: Optional[float]
     currency: str
-    fx_rate_to_aud: Optional[float] = None
-    net_amount_aud: Optional[float] = None
-    price_per_unit_aud: Optional[float] = None
+    fx_rate_to_eur: Optional[float] = None
+    net_amount_eur: Optional[float] = None
+    price_per_unit_eur: Optional[float] = None
     ex_date: Optional[datetime] = None
     franking_pct: Optional[float] = None
     franking_credit: Optional[float] = None
@@ -125,9 +125,9 @@ async def list_transactions(
             dividend_per_share=float(txn.dividend_per_share) if txn.dividend_per_share else None,
             net_amount=float(txn.net_amount) if txn.net_amount else None,
             currency=txn.currency,
-            fx_rate_to_aud=float(txn.fx_rate_to_aud) if txn.fx_rate_to_aud else None,
-            net_amount_aud=float(txn.net_amount_aud) if txn.net_amount_aud else None,
-            price_per_unit_aud=float(txn.price_per_unit_aud) if txn.price_per_unit_aud else None,
+            fx_rate_to_eur=float(txn.fx_rate_to_eur) if txn.fx_rate_to_eur else None,
+            net_amount_eur=float(txn.net_amount_eur) if txn.net_amount_eur else None,
+            price_per_unit_eur=float(txn.price_per_unit_eur) if txn.price_per_unit_eur else None,
             ex_date=txn.ex_date,
             franking_pct=float(txn.franking_pct) if txn.franking_pct else None,
             franking_credit=float(txn.franking_credit) if txn.franking_credit else None,
@@ -197,7 +197,7 @@ async def create_transaction(
     if net is None and txn_type == "FEE" and fees:
         net = -fees
 
-    fx_data = await enrich_transaction_with_aud(
+    fx_data = await enrich_transaction_with_eur(
         body.currency.upper(),
         qty,
         price,
@@ -215,9 +215,9 @@ async def create_transaction(
         dividend_per_share=price if txn_type in {"DIVIDEND", "DISTRIBUTION"} else None,
         fees=fees,
         net_amount=net,
-        fx_rate_to_aud=fx_data["fx_rate_to_aud"],
-        net_amount_aud=fx_data["net_amount_aud"],
-        price_per_unit_aud=fx_data["price_per_unit_aud"],
+        fx_rate_to_eur=fx_data["fx_rate_to_eur"],
+        net_amount_eur=fx_data["net_amount_eur"],
+        price_per_unit_eur=fx_data["price_per_unit_eur"],
         currency=body.currency.upper(),
         transacted_at=body.transacted_at,
         source="MANUAL",
@@ -235,9 +235,9 @@ async def create_transaction(
         price_per_unit=float(txn.price_per_unit) if txn.price_per_unit else None,
         fees=float(txn.fees or 0), net_amount=float(txn.net_amount) if txn.net_amount else None,
         currency=txn.currency,
-        fx_rate_to_aud=float(txn.fx_rate_to_aud) if txn.fx_rate_to_aud else None,
-        net_amount_aud=float(txn.net_amount_aud) if txn.net_amount_aud else None,
-        price_per_unit_aud=float(txn.price_per_unit_aud) if txn.price_per_unit_aud else None,
+        fx_rate_to_eur=float(txn.fx_rate_to_eur) if txn.fx_rate_to_eur else None,
+        net_amount_eur=float(txn.net_amount_eur) if txn.net_amount_eur else None,
+        price_per_unit_eur=float(txn.price_per_unit_eur) if txn.price_per_unit_eur else None,
         transacted_at=txn.transacted_at,
         source=txn.source, notes=txn.notes, created_at=txn.created_at,
     )

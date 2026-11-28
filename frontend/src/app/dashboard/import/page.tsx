@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
-import { formatAUD, formatDate } from "@/lib/utils/formatters";
+import { formatCurrency, formatDate } from "@/lib/utils/formatters";
 import {
   Upload,
   CheckCircle,
@@ -33,8 +33,8 @@ interface PreviewRow {
   description: string;
   amount: number;
   currency: string;
-  amount_aud: number | null;
-  fx_rate_to_aud: number | null;
+  amount_eur: number | null;
+  fx_rate_to_eur: number | null;
   balance: number | null;
   reference: string | null;
   raw_type: string | null;
@@ -122,7 +122,7 @@ export default function ImportPage() {
         <h1 className="text-2xl font-bold text-gray-100">Import Transactions</h1>
         <p className="text-gray-400 text-sm mt-1">
           Upload bank statements, PayPal, Wise or AirTM exports. Amounts are
-          automatically converted to AUD using RBA exchange rates.
+          automatically converted to EUR using Yahoo/ECB exchange rates.
         </p>
       </div>
 
@@ -287,7 +287,7 @@ export default function ImportPage() {
                     <th className="px-4 py-2 text-left text-xs text-gray-500 font-medium">Date</th>
                     <th className="px-4 py-2 text-left text-xs text-gray-500 font-medium">Description</th>
                     <th className="px-4 py-2 text-right text-xs text-gray-500 font-medium">Amount</th>
-                    <th className="px-4 py-2 text-right text-xs text-gray-500 font-medium">Amount (AUD)</th>
+                    <th className="px-4 py-2 text-right text-xs text-gray-500 font-medium">Amount (EUR)</th>
                     <th className="px-4 py-2 text-right text-xs text-gray-500 font-medium">FX Rate</th>
                   </tr>
                 </thead>
@@ -320,7 +320,7 @@ export default function ImportPage() {
                       </td>
                       <td className="px-4 py-2 text-right font-mono whitespace-nowrap">
                         <span className={tx.amount >= 0 ? "text-green-400" : "text-red-400"}>
-                          {tx.currency !== "AUD" && (
+                          {tx.currency !== "EUR" && (
                             <span className="text-xs text-gray-500 mr-1">{tx.currency}</span>
                           )}
                           {tx.amount >= 0 ? "+" : ""}
@@ -328,17 +328,17 @@ export default function ImportPage() {
                         </span>
                       </td>
                       <td className="px-4 py-2 text-right font-mono whitespace-nowrap">
-                        {tx.amount_aud !== null ? (
-                          <span className={tx.amount_aud >= 0 ? "text-green-400" : "text-red-400"}>
-                            {formatAUD(tx.amount_aud)}
+                        {tx.amount_eur !== null ? (
+                          <span className={tx.amount_eur >= 0 ? "text-green-400" : "text-red-400"}>
+                            {formatCurrency(tx.amount_eur, false, "EUR")}
                           </span>
                         ) : (
                           <span className="text-gray-600">—</span>
                         )}
                       </td>
                       <td className="px-4 py-2 text-right text-xs text-gray-500 font-mono">
-                        {tx.fx_rate_to_aud !== null && tx.currency !== "AUD"
-                          ? tx.fx_rate_to_aud.toFixed(4)
+                        {tx.fx_rate_to_eur !== null && tx.currency !== "EUR"
+                          ? tx.fx_rate_to_eur.toFixed(4)
                           : "—"}
                       </td>
                     </tr>

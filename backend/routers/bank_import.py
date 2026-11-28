@@ -37,8 +37,8 @@ class NormalisedTxResponse(BaseModel):
     description: str
     amount: float
     currency: str
-    amount_aud: Optional[float]
-    fx_rate_to_aud: Optional[float]
+    amount_eur: Optional[float]
+    fx_rate_to_eur: Optional[float]
     balance: Optional[float]
     reference: Optional[str]
     raw_type: Optional[str]
@@ -51,8 +51,8 @@ class NormalisedTxResponse(BaseModel):
             description=t.description,
             amount=float(t.amount),
             currency=t.currency,
-            amount_aud=float(t.amount_aud) if t.amount_aud is not None else None,
-            fx_rate_to_aud=float(t.fx_rate_to_aud) if t.fx_rate_to_aud is not None else None,
+            amount_eur=float(t.amount_eur) if t.amount_eur is not None else None,
+            fx_rate_to_eur=float(t.fx_rate_to_eur) if t.fx_rate_to_eur is not None else None,
             balance=float(t.balance) if t.balance is not None else None,
             reference=t.reference,
             raw_type=t.raw_type,
@@ -222,9 +222,9 @@ async def confirm_import(
             price_per_unit=None,
             net_amount=abs(amount),
             currency=tx_data.currency,
-            fx_rate_to_aud=Decimal(str(tx_data.fx_rate_to_aud)) if tx_data.fx_rate_to_aud else None,
-            net_amount_aud=Decimal(str(tx_data.amount_aud)) if tx_data.amount_aud else None,
-            price_per_unit_aud=None,
+            fx_rate_to_eur=Decimal(str(tx_data.fx_rate_to_eur)) if tx_data.fx_rate_to_eur else None,
+            net_amount_eur=Decimal(str(tx_data.amount_eur)) if tx_data.amount_eur else None,
+            price_per_unit_eur=None,
             notes=tx_data.description,
             institution=body.institution,
             import_hash=tx_data.import_hash,

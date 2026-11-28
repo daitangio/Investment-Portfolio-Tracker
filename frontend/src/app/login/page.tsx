@@ -139,7 +139,7 @@ export default function LoginPage() {
         </form>
 
         <p className="text-center text-xs text-gray-600">
-          AUD-native portfolio tracking with ATO tax reporting
+          EUR-native portfolio tracking for self-hosted investors
         </p>
       </div>
     </div>

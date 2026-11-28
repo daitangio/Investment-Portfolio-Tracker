@@ -100,7 +100,7 @@ class _FakeFXService:
     def _normalize_currency(code):
         return code.upper()
 
-    async def get_rate_on_date(self, from_currency, to_currency="AUD", on_date=None):
+    async def get_rate_on_date(self, from_currency, to_currency="EUR", on_date=None):
         rates = {
             ("EUR", "AUD"): Decimal("1.60"),
             ("AUD", "EUR"): Decimal("0.625"),
@@ -139,7 +139,7 @@ def _state_with_buy(asset: Asset) -> PortfolioState:
         price_per_unit=Decimal("70"),
         fees=Decimal("0"),
         currency="EUR",
-        fx_rate_to_aud=Decimal("1.6"),
+        fx_rate_to_eur=Decimal("1.0"),
         transacted_at=datetime(2024, 6, 1, tzinfo=timezone.utc),
     )
     return engine._apply_buy(state, buy, asset)

@@ -1,28 +1,28 @@
 /**
- * Formatters — AUD-primary with optional currency override.
+ * Formatters — EUR-primary with optional currency override.
  *
- * Default currency is AUD (Australian Dollar) throughout.
+ * Default currency is EUR (Euro) throughout.
  * All functions accept an optional `currency` parameter for
- * non-AUD display (e.g. for raw USD transaction amounts).
+ * non-EUR display (e.g. for raw USD transaction amounts).
  */
 
 // ─── Currency ────────────────────────────────────────────────────────────────
 
 /**
  * Format a monetary amount.
- * Defaults to AUD with en-AU locale (e.g. "$1,234.56" with AU locale conventions).
+ * Defaults to EUR with it-IT locale (e.g. "€1.234,56" with IT locale conventions).
  */
 export function formatCurrency(
   value: number,
   compact = false,
-  currency = "AUD",
+  currency = "EUR",
 ): string {
   const localeMap: Record<string, string> = {
     "AUD": "en-AU",
     "USD": "en-US",
     "EUR": "it-IT",
   };
-  const locale = localeMap[currency] || "en-AU";
+  const locale = localeMap[currency] || "it-IT";
   if (compact && Math.abs(value) >= 1_000_000) {
     return new Intl.NumberFormat(locale, {
       style: "currency",
@@ -38,10 +38,6 @@ export function formatCurrency(
     maximumFractionDigits: 2,
   }).format(value);
 }
-
-/** Alias: explicitly format as AUD. */
-export const formatAUD = (value: number, compact = false) =>
-  formatCurrency(value, compact, "AUD");
 
 // ─── Percent ─────────────────────────────────────────────────────────────────
 
@@ -83,23 +79,6 @@ export function formatDate(date: string | Date): string {
  */
 export function formatDateNumeric(date: string | Date): string {
   return new Date(date).toLocaleDateString("en-AU");
-}
-
-/**
- * Australian financial year label: "2024-25" from a calendar year end.
- * Pass the FY end year (e.g. 2025 → "2024-25").
- */
-export function formatFinancialYear(fyEndYear: number): string {
-  return `${fyEndYear - 1}-${String(fyEndYear).slice(2)}`;
-}
-
-/**
- * Derive the current Australian financial year end year.
- * FY ends 30 June — so if month >= 7, we're in the next FY.
- */
-export function currentAUFinancialYear(): number {
-  const now = new Date();
-  return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
 }
 
 /**

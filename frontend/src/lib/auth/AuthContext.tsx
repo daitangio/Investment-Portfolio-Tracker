@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
       full_name: fullName || undefined,
-      preferred_currency: "AUD",
+      preferred_currency: "EUR",
     });
     const { access_token } = resp.data;
     setAuthToken(access_token);

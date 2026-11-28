@@ -839,10 +839,10 @@ class TransactionImporter:
                     else:
                         net_amount = -(net_amount + parsed.fees)
 
-                # AUD conversion — uses RBA daily rates (ATO-approved)
-                fx_rate_aud = await self._fx.get_aud_rate(parsed.currency, parsed.date)
-                net_amount_aud = (net_amount * fx_rate_aud).quantize(Decimal("0.01")) if net_amount is not None else None
-                price_aud = (parsed.price * fx_rate_aud).quantize(Decimal("0.000001")) if parsed.price is not None else None
+                # EUR conversion — Yahoo daily closes (ECB fallback)
+                fx_rate_eur = await self._fx.get_eur_rate(parsed.currency, parsed.date)
+                net_amount_eur = (net_amount * fx_rate_eur).quantize(Decimal("0.01")) if net_amount is not None else None
+                price_eur = (parsed.price * fx_rate_eur).quantize(Decimal("0.000001")) if parsed.price is not None else None
 
                 txn = Transaction(
                     account_id=account_id,
@@ -854,9 +854,9 @@ class TransactionImporter:
                     fees=parsed.fees,
                     net_amount=net_amount,
                     currency=parsed.currency,
-                    fx_rate_to_aud=fx_rate_aud,
-                    net_amount_aud=net_amount_aud,
-                    price_per_unit_aud=price_aud,
+                    fx_rate_to_eur=fx_rate_eur,
+                    net_amount_eur=net_amount_eur,
+                    price_per_unit_eur=price_eur,
                     transacted_at=parsed.date,
                     source=source,
                     import_hash=scoped_hash,

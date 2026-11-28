@@ -179,8 +179,8 @@ class DividendService:
                             skipped += 1
                             continue
 
-                        fx_rate_aud = await self._fx.get_aud_rate("USD", txn_date)
-                        net_amount_aud = (amount * fx_rate_aud).quantize(Decimal("0.01"))
+                        fx_rate_eur = await self._fx.get_eur_rate("USD", txn_date)
+                        net_amount_eur = (amount * fx_rate_eur).quantize(Decimal("0.01"))
 
                         txn = Transaction(
                             account_id=acct_id,
@@ -192,9 +192,9 @@ class DividendService:
                             fees=Decimal("0"),
                             net_amount=amount,
                             currency="USD",
-                            fx_rate_to_aud=fx_rate_aud,
-                            net_amount_aud=net_amount_aud,
-                            price_per_unit_aud=(Decimal(str(cash_amount)) * fx_rate_aud).quantize(Decimal("0.000001")),
+                            fx_rate_to_eur=fx_rate_eur,
+                            net_amount_eur=net_amount_eur,
+                            price_per_unit_eur=(Decimal(str(cash_amount)) * fx_rate_eur).quantize(Decimal("0.000001")),
                             transacted_at=txn_date,
                             source="POLYGON_DIVIDEND",
                             import_hash=import_hash,

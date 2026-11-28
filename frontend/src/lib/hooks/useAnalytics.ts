@@ -50,14 +50,14 @@ export interface AnalyticsBundle {
 export function useAnalytics(
   period: string = "1Y",
   benchmark: string = "SPY",
-  currency: string = "AUD",
+  currency: string = "EUR",
   startDate?: string,
   endDate?: string,
 ) {
   const params = new URLSearchParams();
   params.set("period", period);
   params.set("benchmark", benchmark);
-  if (currency && currency !== "AUD") params.set("currency", currency);
+  if (currency && currency !== "EUR") params.set("currency", currency);
   if (startDate && endDate) {
     params.set("start_date", startDate);
     params.set("end_date", endDate);

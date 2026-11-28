@@ -174,16 +174,16 @@ class _FakeDb:
 
 
 class _FakeFX:
-    async def get_aud_rate(self, ccy, on_date=None):
+    async def get_eur_rate(self, ccy, on_date=None):
         assert ccy == "EUR"
-        return Decimal("1.60")
+        return Decimal("1.0")
 
     async def close(self):
         pass
 
 
 class PreviewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_preview_enriches_aud(self):
+    async def test_preview_enriches_eur(self):
         import services.isp_trade_import as mod
         orig = mod.FXService
         mod.FXService = lambda: _FakeFX()
@@ -194,9 +194,9 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preview.total_trades, 2)
         self.assertEqual(preview.duplicates, 0)
         for item in preview.trades:
-            self.assertEqual(item.fx_rate_to_aud, Decimal("1.60"))
-            self.assertIsNotNone(item.net_amount_aud)
-            self.assertIsNotNone(item.price_per_unit_aud)
+            self.assertEqual(item.fx_rate_to_eur, Decimal("1.0"))
+            self.assertIsNotNone(item.net_amount_eur)
+            self.assertIsNotNone(item.price_per_unit_eur)
 
     async def test_preview_marks_duplicates(self):
         import services.isp_trade_import as mod
@@ -228,8 +228,8 @@ class ConfirmTests(unittest.IsolatedAsyncioTestCase):
                 transaction_type=t.transaction_type, asset_class=t.asset_class,
                 quantity=t.quantity, price_per_unit=t.price_per_unit, fees=t.fees,
                 net_amount=t.net_amount, executed_at=t.executed_at, settled_at=t.settled_at,
-                fx_rate_to_aud=Decimal("1.6"), net_amount_aud=Decimal("1596.00"),
-                price_per_unit_aud=Decimal("63.424"),
+                fx_rate_to_eur=Decimal("1.0"), net_amount_eur=Decimal("997.50"),
+                price_per_unit_eur=Decimal("39.64"),
             )
             for t in trades
         ]

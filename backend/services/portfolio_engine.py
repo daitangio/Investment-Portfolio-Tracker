@@ -17,7 +17,7 @@ from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.models import Account, Asset, Holding, Price, TaxLot, Transaction, User
+from shared.models import Account, Asset, Holding, Price, Transaction, User
 from shared.cache import cache_get, cache_set
 from services.market_data_service import MarketDataService
 from services.fx_service import FXService
@@ -41,7 +41,7 @@ class Lot:
     quantity_remaining: Decimal
     cost_basis_per_unit: Decimal
     currency: str = "USD"
-    fx_rate_to_aud: Optional[Decimal] = None
+    fx_rate_to_eur: Optional[Decimal] = None
 
     @property
     def total_cost_basis(self) -> Decimal:
@@ -55,7 +55,7 @@ class FxEvent:
     currency: str
     amount: Decimal
     kind: str  # dividend|staking|realized_short|realized_long
-    fx_rate_to_aud: Optional[Decimal] = None
+    fx_rate_to_eur: Optional[Decimal] = None
 
 
 @dataclass
@@ -64,11 +64,11 @@ class RealizedFxEvent:
     occurred_at: datetime
     proceeds: Decimal
     proceeds_currency: str
-    proceeds_fx_rate_to_aud: Optional[Decimal]
+    proceeds_fx_rate_to_eur: Optional[Decimal]
     cost_basis: Decimal
     cost_currency: str
     cost_acquired_at: datetime
-    cost_fx_rate_to_aud: Optional[Decimal]
+    cost_fx_rate_to_eur: Optional[Decimal]
     kind: str  # realized_short|realized_long
 
 
@@ -121,8 +121,8 @@ class HoldingSnapshot:
     market_value: Optional[Decimal]
     unrealized_gain: Optional[Decimal]
     unrealized_gain_pct: Optional[Decimal]
-    currency: str = "AUD"
-    original_currency: str = "AUD"  # Quote currency used for current market prices
+    currency: str = "EUR"
+    original_currency: str = "EUR"  # Quote currency used for current market prices
     exchange: Optional[str] = None
     polygon_ticker: Optional[str] = None  # Resolved provider alias (Yahoo ticker for ETF ISINs)
 
@@ -166,7 +166,7 @@ class PortfolioEngine:
         account_ids: Optional[list[str]] = None,
         as_of: Optional[datetime] = None,
         cost_basis_method: str = "FIFO",
-        display_currency: str = "AUD",
+        display_currency: str = "EUR",
     ) -> PortfolioSummary:
         """
         Reconstruct and return a full portfolio summary with live prices.
@@ -301,7 +301,7 @@ class PortfolioEngine:
             quantity_remaining=quantity,
             cost_basis_per_unit=cost_per_unit,
             currency=ccy,
-            fx_rate_to_aud=Decimal(str(txn.fx_rate_to_aud)) if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None),
+            fx_rate_to_eur=Decimal(str(txn.fx_rate_to_eur)) if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None),
         )
 
         if asset_id not in state.lots:
@@ -327,9 +327,9 @@ class PortfolioEngine:
         ccy = _norm_ccy(txn.currency)
         proceeds_per_unit = Decimal(str(txn.price_per_unit or 0))
         fees = abs(Decimal(str(txn.fees or 0)))
-        txn_fx_rate_to_aud = (
-            Decimal(str(txn.fx_rate_to_aud))
-            if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None)
+        txn_fx_rate_to_eur = (
+            Decimal(str(txn.fx_rate_to_eur))
+            if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None)
         )
 
         lots = state.lots.get(asset_id, [])
@@ -364,11 +364,11 @@ class PortfolioEngine:
                 occurred_at=txn.transacted_at,
                 proceeds=lot_proceeds,
                 proceeds_currency=ccy,
-                proceeds_fx_rate_to_aud=txn_fx_rate_to_aud,
+                proceeds_fx_rate_to_eur=txn_fx_rate_to_eur,
                 cost_basis=lot_cost,
                 cost_currency=_norm_ccy(lot.currency),
                 cost_acquired_at=lot.acquired_at,
-                cost_fx_rate_to_aud=lot.fx_rate_to_aud,
+                cost_fx_rate_to_eur=lot.fx_rate_to_eur,
                 kind=kind,
             ))
 
@@ -401,24 +401,20 @@ class PortfolioEngine:
     def _apply_dividend(self, state: PortfolioState, txn: Transaction, asset: Optional[Asset]) -> PortfolioState:
         """Cash dividend — record as income in original currency, no lot impact."""
         ccy = _norm_ccy(txn.currency)
-        fx_rate_to_aud = (
-            Decimal(str(txn.fx_rate_to_aud))
-            if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None)
+        fx_rate_to_eur = (
+            Decimal(str(txn.fx_rate_to_eur))
+            if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None)
         )
         if txn.net_amount is not None:
             amount = abs(Decimal(str(txn.net_amount)))
-        elif txn.net_amount_aud is not None:
-            amount = abs(Decimal(str(txn.net_amount_aud)))
-            ccy = "AUD"
-            fx_rate_to_aud = Decimal("1.0")
+        elif txn.net_amount_eur is not None:
+            amount = abs(Decimal(str(txn.net_amount_eur)))
+            ccy = "EUR"
+            fx_rate_to_eur = Decimal("1.0")
         elif txn.gross_amount is not None:
             gross = abs(Decimal(str(txn.gross_amount)))
             withheld = abs(Decimal(str(txn.tax_withheld or 0)))
             amount = max(ZERO, gross - withheld)
-        elif txn.net_amount_usd is not None:
-            amount = abs(Decimal(str(txn.net_amount_usd)))
-            ccy = "USD"
-            fx_rate_to_aud = None
         elif txn.quantity is not None and (txn.dividend_per_share is not None or txn.price_per_unit is not None):
             payout = txn.dividend_per_share if txn.dividend_per_share is not None else txn.price_per_unit
             amount = abs(Decimal(str(txn.quantity)) * Decimal(str(payout)))
@@ -429,7 +425,7 @@ class PortfolioEngine:
             state.income_by_currency[ccy] = {"dividend": ZERO, "staking": ZERO}
         state.income_by_currency[ccy]["dividend"] += amount
         state.dividend_income += amount  # kept for backwards compat (will be overridden)
-        state.fx_events.append(FxEvent(txn.transacted_at, ccy, amount, "dividend", fx_rate_to_aud))
+        state.fx_events.append(FxEvent(txn.transacted_at, ccy, amount, "dividend", fx_rate_to_eur))
         return state
 
     def _apply_stake_reward(self, state: PortfolioState, txn: Transaction, asset: Optional[Asset]) -> PortfolioState:
@@ -440,17 +436,17 @@ class PortfolioEngine:
         if not asset or not txn.quantity:
             return state
 
-        amount = Decimal(str(txn.net_amount or txn.net_amount_usd or 0))
+        amount = Decimal(str(txn.net_amount or 0))
         ccy = _norm_ccy(txn.currency)
         if ccy not in state.income_by_currency:
             state.income_by_currency[ccy] = {"dividend": ZERO, "staking": ZERO}
         state.income_by_currency[ccy]["staking"] += amount
         state.staking_income += amount
-        fx_rate_to_aud = (
-            Decimal(str(txn.fx_rate_to_aud))
-            if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None)
+        fx_rate_to_eur = (
+            Decimal(str(txn.fx_rate_to_eur))
+            if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None)
         )
-        state.fx_events.append(FxEvent(txn.transacted_at, ccy, amount, "staking", fx_rate_to_aud))
+        state.fx_events.append(FxEvent(txn.transacted_at, ccy, amount, "staking", fx_rate_to_eur))
 
         # Create lot at FMV — keep original currency
         asset_id = txn.asset_id
@@ -464,7 +460,7 @@ class PortfolioEngine:
             quantity_remaining=quantity,
             cost_basis_per_unit=price,
             currency=ccy,
-            fx_rate_to_aud=Decimal(str(txn.fx_rate_to_aud)) if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None),
+            fx_rate_to_eur=Decimal(str(txn.fx_rate_to_eur)) if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None),
         )
         if asset_id not in state.lots:
             state.lots[asset_id] = []
@@ -490,7 +486,7 @@ class PortfolioEngine:
             quantity_remaining=quantity,
             cost_basis_per_unit=price,
             currency=ccy,
-            fx_rate_to_aud=Decimal(str(txn.fx_rate_to_aud)) if txn.fx_rate_to_aud else (Decimal("1.0") if ccy == "AUD" else None),
+            fx_rate_to_eur=Decimal(str(txn.fx_rate_to_eur)) if txn.fx_rate_to_eur else (Decimal("1.0") if ccy == "EUR" else None),
         )
         if asset_id not in state.lots:
             state.lots[asset_id] = []
@@ -608,52 +604,50 @@ class PortfolioEngine:
                 for aid, p in latest.items():
                     prices[assets[aid].symbol] = float(p.price)
 
-        # Current FX rates for market prices → AUD reporting base.
+        # Current FX rates for market prices → EUR reporting base.
         spot_currencies = {
             self._asset_price_currency(assets[aid])
             for aid in asset_ids
-            if aid in assets and self._asset_price_currency(assets[aid]) != "AUD"
+            if aid in assets and self._asset_price_currency(assets[aid]) != "EUR"
         }
-        if target_ccy != "AUD":
+        if target_ccy != "EUR":
             spot_currencies.add(target_ccy)
 
         fx = None
-        spot_rates_to_aud: dict[str, Decimal] = {}  # 1 foreign = X AUD
+        spot_rates_to_eur: dict[str, Decimal] = {}  # 1 foreign = X EUR
         if spot_currencies:
             fx = FXService()
             for ccy in spot_currencies:
-                spot_rates_to_aud[ccy] = await fx.get_rate_on_date(ccy, "AUD", state.as_of)
+                spot_rates_to_eur[ccy] = await fx.get_rate_on_date(ccy, "EUR", state.as_of)
 
-        # Historical FX rates for cost basis + cashflows into the AUD reporting base.
+        # Historical FX rates for cost basis + cashflows into the EUR reporting base.
         fx_rate_cache: dict[tuple[str, str, str], Decimal] = {}
         fx_requests: set[tuple[str, str, str]] = set()
 
         for asset_id in asset_ids:
             for lot in state.open_lots(asset_id):
                 from_ccy = _norm_ccy(lot.currency)
-                if from_ccy == "AUD":
-                    continue
-                if lot.fx_rate_to_aud:
-                    continue
-                day = lot.acquired_at.date().isoformat()
-                fx_requests.add((from_ccy, "AUD", day))
+                if from_ccy != "EUR" and not lot.fx_rate_to_eur:
+                    fx_requests.add((from_ccy, "EUR", lot.acquired_at.date().isoformat()))
+                if from_ccy != target_ccy and target_ccy != "EUR":
+                    fx_requests.add((target_ccy, "EUR", lot.acquired_at.date().isoformat()))
 
         for ev in state.fx_events:
             from_ccy = _norm_ccy(ev.currency)
-            if from_ccy == "AUD":
+            if from_ccy == "EUR":
                 continue
-            if ev.fx_rate_to_aud:
+            if ev.fx_rate_to_eur:
                 continue
             day = ev.occurred_at.date().isoformat()
-            fx_requests.add((from_ccy, "AUD", day))
+            fx_requests.add((from_ccy, "EUR", day))
 
         for ev in state.realized_fx_events:
             proceeds_ccy = _norm_ccy(ev.proceeds_currency)
-            if proceeds_ccy != "AUD" and not ev.proceeds_fx_rate_to_aud:
-                fx_requests.add((proceeds_ccy, "AUD", ev.occurred_at.date().isoformat()))
+            if proceeds_ccy != "EUR" and not ev.proceeds_fx_rate_to_eur:
+                fx_requests.add((proceeds_ccy, "EUR", ev.occurred_at.date().isoformat()))
             cost_ccy = _norm_ccy(ev.cost_currency)
-            if cost_ccy != "AUD" and not ev.cost_fx_rate_to_aud:
-                fx_requests.add((cost_ccy, "AUD", ev.cost_acquired_at.date().isoformat()))
+            if cost_ccy != "EUR" and not ev.cost_fx_rate_to_eur:
+                fx_requests.add((cost_ccy, "EUR", ev.cost_acquired_at.date().isoformat()))
 
         if fx_requests and not fx:
             fx = FXService()
@@ -666,53 +660,62 @@ class PortfolioEngine:
         if fx:
             await fx.close()
 
-        aud_to_display_rate = Decimal("1.0")
-        if target_ccy != "AUD":
-            target_to_aud = spot_rates_to_aud.get(target_ccy, Decimal("1.0"))
-            if target_to_aud != ZERO:
-                aud_to_display_rate = Decimal("1.0") / target_to_aud
+        eur_to_display_rate = Decimal("1.0")
+        if target_ccy != "EUR":
+            target_to_eur = spot_rates_to_eur.get(target_ccy, Decimal("1.0"))
+            if target_to_eur != ZERO:
+                eur_to_display_rate = Decimal("1.0") / target_to_eur
 
-        def aud_to_display(amount: Decimal) -> Decimal:
-            return (amount * aud_to_display_rate).quantize(PREC)
+        def eur_to_display(amount: Decimal) -> Decimal:
+            return (amount * eur_to_display_rate).quantize(PREC)
 
-        def lot_to_aud(cost_per_unit: Decimal, lot: Lot) -> Decimal:
+        def lot_to_eur(cost_per_unit: Decimal, lot: Lot) -> Decimal:
             from_ccy = _norm_ccy(lot.currency)
-            if from_ccy == "AUD":
+            if from_ccy == "EUR":
                 return cost_per_unit
-            if lot.fx_rate_to_aud:
-                return (cost_per_unit * lot.fx_rate_to_aud).quantize(PREC)
-            key = (from_ccy, "AUD", lot.acquired_at.date().isoformat())
+            if lot.fx_rate_to_eur:
+                return (cost_per_unit * lot.fx_rate_to_eur).quantize(PREC)
+            key = (from_ccy, "EUR", lot.acquired_at.date().isoformat())
             rate = fx_rate_cache.get(key, Decimal("1"))
             return (cost_per_unit * rate).quantize(PREC)
 
         def lot_to_display(cost_per_unit: Decimal, lot: Lot) -> Decimal:
-            """Convert cost per unit from lot currency to display currency directly.
-            When lot currency == display currency, skip the AUD round-trip to avoid
-            FX-rate drift (historical acquisition rate vs current rate)."""
+            """Convert cost per unit from lot currency to display currency.
+            When lot currency == display currency, skip the EUR round-trip to avoid
+            FX-rate drift. Otherwise convert through the EUR base with the frozen
+            historical lot->EUR rate and the historical EUR->display rate at the
+            acquisition date, so cost basis carries no current-rate drift."""
             from_ccy = _norm_ccy(lot.currency)
             if from_ccy == target_ccy:
                 return cost_per_unit
-            return aud_to_display(lot_to_aud(cost_per_unit, lot))
+            base_cost = lot_to_eur(cost_per_unit, lot)
+            if target_ccy == "EUR":
+                return base_cost
+            key = (target_ccy, "EUR", lot.acquired_at.date().isoformat())
+            rate = fx_rate_cache.get(key, Decimal("1"))
+            if not rate or rate == ZERO:
+                return base_cost
+            return (base_cost / rate).quantize(PREC)
 
-        def spot_to_aud(amount: Decimal, ccy: str) -> Decimal:
+        def spot_to_eur(amount: Decimal, ccy: str) -> Decimal:
             from_ccy = _norm_ccy(ccy)
-            if from_ccy == "AUD":
+            if from_ccy == "EUR":
                 return amount
-            rate = spot_rates_to_aud.get(from_ccy, Decimal("1"))
+            rate = spot_rates_to_eur.get(from_ccy, Decimal("1"))
             return (amount * rate).quantize(PREC)
 
-        def amount_to_aud(
+        def amount_to_eur(
             amount: Decimal,
             from_ccy: str,
             occurred_at: datetime,
-            fx_rate_to_aud: Optional[Decimal] = None,
+            fx_rate_to_eur: Optional[Decimal] = None,
         ) -> Decimal:
             source_ccy = _norm_ccy(from_ccy)
-            if source_ccy == "AUD":
+            if source_ccy == "EUR":
                 return amount
-            if fx_rate_to_aud:
-                return (amount * fx_rate_to_aud).quantize(PREC)
-            key = (source_ccy, "AUD", occurred_at.date().isoformat())
+            if fx_rate_to_eur:
+                return (amount * fx_rate_to_eur).quantize(PREC)
+            key = (source_ccy, "EUR", occurred_at.date().isoformat())
             rate = fx_rate_cache.get(key, Decimal("1"))
             return (amount * rate).quantize(PREC)
 
@@ -728,11 +731,11 @@ class PortfolioEngine:
             asset = assets[asset_id]
             asset_ccy = self._asset_price_currency(asset)
 
-            # Cost basis — AUD for gain math, display currency directly for display.
-            cost_basis_aud = ZERO
+            # Cost basis — EUR for gain math, display currency directly for display.
+            cost_basis_eur = ZERO
             cost_basis_display = ZERO
             for lot in state.open_lots(asset_id):
-                cost_basis_aud += (lot.quantity_remaining * lot_to_aud(lot.cost_basis_per_unit, lot)).quantize(PREC)
+                cost_basis_eur += (lot.quantity_remaining * lot_to_eur(lot.cost_basis_per_unit, lot)).quantize(PREC)
                 cost_basis_display += (lot.quantity_remaining * lot_to_display(lot.cost_basis_per_unit, lot)).quantize(PREC)
             avg_cost_display = (cost_basis_display / qty).quantize(PREC) if qty > ZERO else None
             total_cost_basis += cost_basis_display
@@ -745,13 +748,13 @@ class PortfolioEngine:
 
             if price is not None:
                 price_dec = Decimal(str(price))
-                # Market price in asset's trading currency → AUD reporting base → display currency.
-                price_aud = spot_to_aud(price_dec, asset_ccy).quantize(PREC)
-                market_value_aud = (qty * price_aud).quantize(PREC)
-                unrealized_gain_aud = market_value_aud - cost_basis_aud
+                # Market price in asset's trading currency → EUR reporting base → display currency.
+                price_eur = spot_to_eur(price_dec, asset_ccy).quantize(PREC)
+                market_value_eur = (qty * price_eur).quantize(PREC)
+                unrealized_gain_eur = market_value_eur - cost_basis_eur
 
-                price_display = aud_to_display(price_aud).quantize(Decimal("0.000001"))
-                market_value_display = aud_to_display(market_value_aud)
+                price_display = eur_to_display(price_eur).quantize(Decimal("0.000001"))
+                market_value_display = eur_to_display(market_value_eur)
                 # Compute gain in display currency for consistency with totals
                 unrealized_gain = market_value_display - cost_basis_display
                 if cost_basis_display > ZERO:
@@ -789,48 +792,48 @@ class PortfolioEngine:
             if total_cost_basis > ZERO else ZERO
         )
 
-        # Convert income + realized gains to AUD first, then display currency.
-        dividend_aud = ZERO
-        staking_aud = ZERO
-        realized_short_aud = ZERO
-        realized_long_aud = ZERO
+        # Convert income + realized gains to EUR first, then display currency.
+        dividend_eur = ZERO
+        staking_eur = ZERO
+        realized_short_eur = ZERO
+        realized_long_eur = ZERO
         if state.fx_events or state.realized_fx_events:
             for ev in state.fx_events:
-                converted = amount_to_aud(ev.amount, ev.currency, ev.occurred_at, ev.fx_rate_to_aud)
+                converted = amount_to_eur(ev.amount, ev.currency, ev.occurred_at, ev.fx_rate_to_eur)
                 if ev.kind == "dividend":
-                    dividend_aud += converted
+                    dividend_eur += converted
                 elif ev.kind == "staking":
-                    staking_aud += converted
+                    staking_eur += converted
 
             for ev in state.realized_fx_events:
-                proceeds = amount_to_aud(
+                proceeds = amount_to_eur(
                     ev.proceeds,
                     ev.proceeds_currency,
                     ev.occurred_at,
-                    ev.proceeds_fx_rate_to_aud,
+                    ev.proceeds_fx_rate_to_eur,
                 )
-                cost = amount_to_aud(
+                cost = amount_to_eur(
                     ev.cost_basis,
                     ev.cost_currency,
                     ev.cost_acquired_at,
-                    ev.cost_fx_rate_to_aud,
+                    ev.cost_fx_rate_to_eur,
                 )
                 gain = proceeds - cost
                 if ev.kind == "realized_short":
-                    realized_short_aud += gain
+                    realized_short_eur += gain
                 elif ev.kind == "realized_long":
-                    realized_long_aud += gain
+                    realized_long_eur += gain
         else:
             # Fallback for older data
-            dividend_aud = state.dividend_income
-            staking_aud = state.staking_income
-            realized_short_aud = state.realized_gain_short
-            realized_long_aud = state.realized_gain_long
+            dividend_eur = state.dividend_income
+            staking_eur = state.staking_income
+            realized_short_eur = state.realized_gain_short
+            realized_long_eur = state.realized_gain_long
 
-        realized_short_display = aud_to_display(realized_short_aud)
-        realized_long_display = aud_to_display(realized_long_aud)
-        dividend_display = aud_to_display(dividend_aud)
-        staking_display = aud_to_display(staking_aud)
+        realized_short_display = eur_to_display(realized_short_eur)
+        realized_long_display = eur_to_display(realized_long_eur)
+        dividend_display = eur_to_display(dividend_eur)
+        staking_display = eur_to_display(staking_eur)
         total_realized_display = realized_short_display + realized_long_display
         total_income_display = dividend_display + staking_display
         total_pnl = total_unrealized + total_realized_display + total_income_display

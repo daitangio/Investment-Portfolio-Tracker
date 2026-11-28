@@ -23,7 +23,7 @@ sys.path.insert(0, "/app")
 from sqlalchemy import delete, func, select, update
 
 from database import AsyncSessionLocal
-from shared.models import Account, Asset, Holding, Price, TaxLot, Transaction
+from shared.models import Account, Asset, Holding, Price, Transaction
 
 
 async def find_candidates(db, symbols: set[str] | None) -> list[Asset]:
@@ -74,7 +74,6 @@ async def repair(apply: bool, symbols: set[str] | None) -> None:
                     (Transaction, Transaction.related_asset_id),
                     (Holding, Holding.asset_id),
                     (Price, Price.asset_id),
-                    (TaxLot, TaxLot.asset_id),
                 ):
                     await db.execute(update(model).where(col == asset.id).values({col.key: twin.id}))
                 await db.delete(asset)

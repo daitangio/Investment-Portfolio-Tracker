@@ -82,7 +82,7 @@ function ChartTooltip({
   active,
   payload,
   label,
-  currency = "AUD",
+  currency = "EUR",
   startValue = 0,
   benchmarks = [],
 }: any) {
@@ -183,7 +183,7 @@ function tickInterval(dataLen: number, period: PeriodKey): number | "preserveSta
 
 export function PortfolioValueChart({
   period: _initialPeriod = "1Y",
-  currency = "AUD",
+  currency = "EUR",
   onPeriodChange,
   showPeriodSelector = true,
   customStartDate,
@@ -223,7 +223,7 @@ export function PortfolioValueChart({
     queryParams.set("period", activePeriod);
   }
   queryParams.set("benchmarks", "SPY,BTC,CASH5");
-  if (currency && currency !== "AUD") {
+  if (currency && currency !== "EUR") {
     queryParams.set("currency", currency);
   }
 

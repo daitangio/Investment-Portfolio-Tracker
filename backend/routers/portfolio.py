@@ -70,7 +70,7 @@ class HoldingResponse(BaseModel):
     unrealized_gain: Optional[float]
     unrealized_gain_pct: Optional[float]
     currency: str
-    original_currency: str = "AUD"  # Quote currency used for current market prices
+    original_currency: str = "EUR"  # Quote currency used for current market prices
     exchange: Optional[str] = None
     period_income: Optional[float] = None
     period_price_return_pct: Optional[float] = None
@@ -273,47 +273,44 @@ async def _period_dates(
 
 async def _display_conversion_rate(display_currency: str, as_of: datetime) -> Decimal:
     target = FXService._normalize_currency(display_currency)
-    if target == "AUD":
+    if target == "EUR":
         return Decimal("1")
     fx = FXService()
     try:
-        target_to_aud = await fx.get_rate_on_date(target, "AUD", as_of)
-        if target_to_aud == Decimal("0"):
+        target_to_eur = await fx.get_rate_on_date(target, "EUR", as_of)
+        if target_to_eur == Decimal("0"):
             return Decimal("1")
-        return Decimal("1") / target_to_aud
+        return Decimal("1") / target_to_eur
     finally:
         await fx.close()
 
 
-async def _amount_to_aud(txn: Transaction, fx: FXService) -> Decimal:
-    if txn.net_amount_aud is not None:
-        return abs(Decimal(str(txn.net_amount_aud)))
+async def _amount_to_eur(txn: Transaction, fx: FXService) -> Decimal:
+    if txn.net_amount_eur is not None:
+        return abs(Decimal(str(txn.net_amount_eur)))
 
     # Imports do not all populate the same monetary column. Prefer the actual
     # cash amount, then fall back to a gross payment or quantity x payout.
     if txn.net_amount is not None:
         amount = abs(Decimal(str(txn.net_amount)))
-        ccy = FXService._normalize_currency(txn.currency or "AUD")
+        ccy = FXService._normalize_currency(txn.currency or "EUR")
     elif txn.gross_amount is not None:
         gross = abs(Decimal(str(txn.gross_amount)))
         withheld = abs(Decimal(str(txn.tax_withheld or 0)))
         amount = max(ZERO, gross - withheld)
-        ccy = FXService._normalize_currency(txn.currency or "AUD")
-    elif txn.net_amount_usd is not None:
-        amount = abs(Decimal(str(txn.net_amount_usd)))
-        ccy = "USD"
+        ccy = FXService._normalize_currency(txn.currency or "EUR")
     elif txn.quantity is not None and (txn.dividend_per_share is not None or txn.price_per_unit is not None):
         payout = txn.dividend_per_share if txn.dividend_per_share is not None else txn.price_per_unit
         amount = abs(Decimal(str(txn.quantity)) * Decimal(str(payout)))
-        ccy = FXService._normalize_currency(txn.currency or "AUD")
+        ccy = FXService._normalize_currency(txn.currency or "EUR")
     else:
         return ZERO
 
-    if ccy == "AUD":
+    if ccy == "EUR":
         return amount
-    if txn.fx_rate_to_aud:
-        return amount * Decimal(str(txn.fx_rate_to_aud))
-    return amount * await fx.get_rate_on_date(ccy, "AUD", txn.transacted_at)
+    if txn.fx_rate_to_eur:
+        return amount * Decimal(str(txn.fx_rate_to_eur))
+    return amount * await fx.get_rate_on_date(ccy, "EUR", txn.transacted_at)
 
 
 async def _period_income(
@@ -344,24 +341,24 @@ async def _period_income(
     if not txns:
         return 0.0, {}
 
-    aud_to_display = await _display_conversion_rate(display_currency, end)
-    total_aud = ZERO
+    eur_to_display = await _display_conversion_rate(display_currency, end)
+    total_eur = ZERO
     income_by_asset: dict[str, Decimal] = {}
     fx = FXService()
     try:
         for txn in txns:
-            amount = await _amount_to_aud(txn, fx)
-            total_aud += amount
+            amount = await _amount_to_eur(txn, fx)
+            total_eur += amount
             if txn.asset_id:
                 income_by_asset[txn.asset_id] = income_by_asset.get(txn.asset_id, ZERO) + amount
     finally:
         await fx.close()
 
     converted_by_asset = {
-        asset_id: round(float(amount * aud_to_display), 2)
+        asset_id: round(float(amount * eur_to_display), 2)
         for asset_id, amount in income_by_asset.items()
     }
-    return round(float(total_aud * aud_to_display), 2), converted_by_asset
+    return round(float(total_eur * eur_to_display), 2), converted_by_asset
 
 
 async def _period_price_return_by_asset(
@@ -377,7 +374,7 @@ async def _period_price_return_by_asset(
         async def compute_return(holding: HoldingSnapshot) -> tuple[str, float | None]:
             try:
                 async with semaphore:
-                    quote_ccy = FXService._normalize_currency(holding.original_currency or "AUD")
+                    quote_ccy = FXService._normalize_currency(holding.original_currency or "EUR")
                     prices = await market_data.get_historical_prices(
                         holding.symbol,
                         start,
@@ -403,9 +400,9 @@ async def _period_price_return_by_asset(
                 if last_date.tzinfo is None:
                     last_date = last_date.replace(tzinfo=timezone.utc)
 
-                if quote_ccy != "AUD":
-                    first_price *= await fx.get_rate_on_date(quote_ccy, "AUD", first_date)
-                    last_price *= await fx.get_rate_on_date(quote_ccy, "AUD", last_date)
+                if quote_ccy != "EUR":
+                    first_price *= await fx.get_rate_on_date(quote_ccy, "EUR", first_date)
+                    last_price *= await fx.get_rate_on_date(quote_ccy, "EUR", last_date)
 
                 return holding.asset_id, round(float((last_price / first_price - 1) * 100), 2)
             except Exception:
@@ -625,7 +622,7 @@ async def get_portfolio_summary(
     period: Optional[str] = Query(None, description="Optional performance period: 1M|3M|6M|YTD|1Y|3Y|ALL"),
     start_date: Optional[str] = Query(None, description="Custom period start (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="Custom period end (YYYY-MM-DD)"),
-    currency: Optional[str] = Query(None, description="Display currency (AUD|USD|EUR)"),
+    currency: Optional[str] = Query(None, description="Display currency (EUR|USD|AUD)"),
     include_holding_period_metrics: bool = Query(
         False,
         description="Include slower holding-level historical return metrics",
@@ -652,7 +649,7 @@ async def get_portfolio_summary(
             ))
 
     engine = _get_engine(db)
-    display_ccy = currency.upper() if currency else "AUD"
+    display_ccy = currency.upper() if currency else "EUR"
     summary = await engine.get_portfolio_summary(
         user_id=current_user.id,
         account_ids=account_ids,
@@ -700,7 +697,7 @@ async def get_account_holdings(
 
 @router.get("/net-worth")
 async def get_net_worth(
-    currency: Optional[str] = Query(None, description="Display currency (AUD|USD|EUR)"),
+    currency: Optional[str] = Query(None, description="Display currency (EUR|USD|AUD)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -714,7 +711,7 @@ async def get_net_worth(
     active_ids = [row[0] for row in active_result.all()]
 
     engine = _get_engine(db)
-    display_ccy = currency.upper() if currency else "AUD"
+    display_ccy = currency.upper() if currency else "EUR"
     summary = await engine.get_portfolio_summary(
         user_id=current_user.id,
         account_ids=active_ids or None,

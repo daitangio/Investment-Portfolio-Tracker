@@ -3,7 +3,7 @@ Bank & Payment Platform Transaction Import Service.
 
 Parses CSV/Excel exports from Australian banks and payment platforms,
 normalises them into the platform's Transaction schema, and enriches
-each row with AUD amounts via the FX service.
+each row with EUR amounts via the FX service.
 
 Supported sources:
   - Commonwealth Bank (CBA)
@@ -30,7 +30,7 @@ from typing import Optional
 
 import pandas as pd
 
-from services.fx_service import FXService, enrich_transaction_with_aud
+from services.fx_service import FXService, enrich_transaction_with_eur
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +65,8 @@ class NormalisedBankTransaction:
     import_hash: str = ""
 
     # Populated by FX enrichment
-    amount_aud: Optional[Decimal] = None
-    fx_rate_to_aud: Optional[Decimal] = None
+    amount_eur: Optional[Decimal] = None
+    fx_rate_to_eur: Optional[Decimal] = None
 
     def compute_hash(self) -> str:
         """SHA-256 deduplication key."""
@@ -622,13 +622,13 @@ class BankImportService:
         )
 
     async def _enrich_fx(self, row: NormalisedBankTransaction) -> NormalisedBankTransaction:
-        """Convert row amount to AUD using the FX service."""
-        if row.currency == "AUD":
-            row.amount_aud = row.amount
-            row.fx_rate_to_aud = Decimal("1.0")
+        """Convert row amount to EUR using the FX service."""
+        if row.currency == "EUR":
+            row.amount_eur = row.amount
+            row.fx_rate_to_eur = Decimal("1.0")
             return row
 
-        result = await enrich_transaction_with_aud(
+        result = await enrich_transaction_with_eur(
             transaction_currency=row.currency,
             quantity=None,
             price_per_unit=None,
@@ -636,8 +636,8 @@ class BankImportService:
             on_date=row.date,
             fx_svc=self._fx,
         )
-        row.fx_rate_to_aud = result["fx_rate_to_aud"]
-        row.amount_aud = result["net_amount_aud"]
+        row.fx_rate_to_eur = result["fx_rate_to_eur"]
+        row.amount_eur = result["net_amount_eur"]
         return row
 
     @staticmethod

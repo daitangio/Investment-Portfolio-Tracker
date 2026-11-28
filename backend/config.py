@@ -26,17 +26,9 @@ class Settings(BaseSettings):
         origins.update(o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip())
         return sorted(origins)
 
-    # ─── Australian localisation ──────────────────────────────────────────
-    default_currency: str = "AUD"
-    default_timezone: str = "Australia/Sydney"
-    default_tax_jurisdiction: str = "AU"
-    # Individual CGT discount rate (50% for individuals, 33.33% for SMSF)
-    cgt_discount_rate: float = 0.50
-    # ATO tax year starts July 1
-    tax_year_start_month: int = 7
-    tax_year_start_day: int = 1
-    # RBA exchange rate API
-    rba_fx_api_url: str = "https://www.rba.gov.au/statistics/tables/xls/f11.1-data.xlsx"
+    # ─── Localisation ─────────────────────────────────────────────────────
+    default_currency: str = "EUR"
+    default_timezone: str = "Europe/Rome"
 
     # ─── Database ─────────────────────────────────────────────────────────
     database_url: str = "postgresql+asyncpg://invest:investpass@localhost:5432/investment_platform"
