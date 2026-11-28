@@ -69,12 +69,16 @@ The system SHALL compute each trade's import_hash from the "Ordine" number (e.g.
 - **WHEN** two different PDFs both contain order INTE1020026863576693
 - **THEN** only one Transaction with that import_hash exists after both are imported
 
-### Requirement: FX-enrich trades to AUD at execution date
-The system SHALL fetch the EUR→AUD rate at each trade's execution date via FXService and populate fx_rate_to_aud, net_amount_aud, and price_per_unit_aud on each Transaction.
+### Requirement: FX-enrich trades to EUR at execution date
+The system SHALL populate fx_rate_to_eur, net_amount_eur, and price_per_unit_eur on each imported Transaction. For EUR-denominated trades the rate SHALL be 1.0; for non-EUR trades the rate SHALL be the native→EUR rate at the trade's execution date via FXService.
 
-#### Scenario: Imported trades carry AUD equivalents
-- **WHEN** a PDF is imported
-- **THEN** each persisted Transaction includes fx_rate_to_aud, net_amount_aud, and price_per_unit_aud computed from the EUR→AUD rate on the trade's execution date
+#### Scenario: Imported EUR trades carry EUR equivalents natively
+- **WHEN** a PDF with EUR-denominated trades is imported
+- **THEN** each persisted Transaction includes fx_rate_to_eur=1.0, net_amount_eur, and price_per_unit_eur equal to the native EUR values
+
+#### Scenario: Non-EUR trades get historical EUR rates
+- **WHEN** a trade in a non-EUR currency is imported
+- **THEN** the Transaction stores the native→EUR rate at the execution date and the EUR-converted net_amount_eur and price_per_unit_eur
 
 ### Requirement: Trades tagged INTESA_TRADE are independent of snapshot
 The system SHALL tag imported trades with source="INTESA_TRADE" so they are not deleted when a patrimonio snapshot is re-confirmed (which replaces only source="INTESA_SNAPSHOT" rows).

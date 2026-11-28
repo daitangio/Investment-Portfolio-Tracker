@@ -55,11 +55,11 @@ The system SHALL display the € symbol for EUR-denominated holdings.
 - **THEN** existing currency symbols (A$, US$) are preserved
 
 ### Requirement: Backend FX Service EUR Support
-The system SHALL support EUR currency conversions through the FXService.
+The system SHALL use EUR as the internal pivot currency for all FX conversions in the FXService: rates are fetched as foreign -> EUR, and non-EUR pairs are computed as cross rates through EUR. The fallback source for EUR pairs SHALL be ECB euro foreign-exchange reference rates; RBA is no longer used.
 
 #### Scenario: EUR to AUD conversion
 - **WHEN** requesting FX rate from EUR to AUD
-- **THEN** FXService returns valid rate (via Yahoo Finance EURAUD=X or RBA FXREUR)
+- **THEN** FXService returns valid rate (via Yahoo Finance EURAUD=X or ECB reference rates)
 
 #### Scenario: AUD to EUR conversion
 - **WHEN** requesting FX rate from AUD to EUR
@@ -67,14 +67,14 @@ The system SHALL support EUR currency conversions through the FXService.
 
 #### Scenario: EUR to USD cross-rate
 - **WHEN** requesting FX rate from EUR to USD
-- **THEN** FXService returns valid cross-rate (EUR→AUD→USD via pivot)
+- **THEN** FXService returns valid rate (direct pair via Yahoo Finance EURUSD=X or ECB reference rates)
 
 ### Requirement: Portfolio Engine EUR Conversion
-The system SHALL convert portfolio values to EUR display currency correctly.
+The system SHALL compute portfolio values in EUR as the internal reporting base and convert to the requested display currency from EUR at the edge.
 
 #### Scenario: Portfolio converts to EUR
 - **WHEN** requesting portfolio with display_currency="EUR"
-- **THEN** PortfolioEngine converts all values via AUD pivot (Any→AUD→EUR)
+- **THEN** PortfolioEngine returns values already in the EUR base without a further conversion step
 
 #### Scenario: EUR portfolio values accurate
 - **WHEN** viewing EUR-denominated portfolio
@@ -96,24 +96,42 @@ The system SHALL accept EUR as a valid currency parameter in all relevant API en
 - **THEN** currency parameter descriptions show "(AUD|USD|EUR)"
 
 ### Requirement: EUR Test Coverage
-The system SHALL include comprehensive test coverage for EUR currency support.
+The system SHALL include comprehensive test coverage for EUR currency support and the EUR pivot.
 
 #### Scenario: EUR FX rates tested
 - **WHEN** running _FakeFXService tests
-- **THEN** EUR conversion rates are consistent (EUR→AUD * AUD→EUR = 1)
+- **THEN** conversion rates are consistent (X->EUR * EUR->X = 1)
 
 #### Scenario: EUR portfolio conversion tested
 - **WHEN** running portfolio currency tests
-- **THEN** EUR display currency conversion passes
+- **THEN** every supported display currency conversion from the EUR base passes
 
 #### Scenario: EUR portfolio values verified
-- **WHEN** testing EUR portfolio display
-- **THEN** cross-check validates: AUD value * (AUD→EUR rate) = EUR value
+- **WHEN** testing portfolio display in any currency
+- **THEN** cross-check validates: EUR base value * (EUR->display rate) = display value
+
+### Requirement: Non-EUR cross rates via EUR pivot
+The system SHALL compute FX rates for pairs where neither side is EUR by crossing through the EUR pivot: rate(A->B) = rate(A->EUR) / rate(B->EUR).
+
+#### Scenario: AUD to USD computed through EUR
+- **WHEN** requesting FX rate from AUD to USD
+- **THEN** FXService returns the cross-rate (AUD->EUR) / (USD->EUR)
+
+### Requirement: Default display currency is EUR
+The system SHALL default to EUR as the display currency when no user preference is stored.
+
+#### Scenario: Fresh visitor sees EUR
+- **WHEN** a user with no stored display preference loads the dashboard
+- **THEN** portfolio values display in EUR
+
+#### Scenario: Stored preferences remain valid
+- **WHEN** a user has a stored display preference of "AUD" or "USD" from before the rebase
+- **THEN** the preference is honored and values display in that currency
 
 ## Constraints
 
 1. **No Breaking Changes**: Existing AUD/USD functionality must remain intact
-2. **AUD Pivot**: All conversions continue to use AUD as the intermediate pivot currency
+2. **EUR Pivot**: All conversions use EUR as the internal pivot currency; non-EUR pairs are computed as cross rates through EUR
 3. **Backend First**: FXService already supports EUR; frontend is the primary change target
 4. **Locale Consistency**: Use it-IT for EUR to match regional conventions
 5. **No Database Migration**: Existing String(3) currency fields already support "EUR"
