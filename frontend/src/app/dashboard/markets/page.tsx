@@ -181,7 +181,8 @@ export default function MarketsPage() {
   const { data: watchlist = [] } = useWatchlist();
   const addToWatchlist = useAddToWatchlist();
 
-  const [tab, setTab] = useState<"crypto" | "equities">("crypto");
+  // GG Use Equities as default
+  const [tab, setTab] = useState<"crypto" | "equities">("equities");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
@@ -297,7 +298,7 @@ export default function MarketsPage() {
       {/* Tabs + Search */}
       <div className="flex items-center gap-4 flex-wrap">
         <div className="flex bg-gray-800 rounded-lg p-1 gap-1">
-          {(["crypto", "equities"] as const).map((t) => (
+          {(["equities", "crypto"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}

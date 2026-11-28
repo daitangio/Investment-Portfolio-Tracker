@@ -75,8 +75,11 @@ CRYPTO_IDS = (
     "avalanche-2,polkadot,chainlink,dogecoin,uniswap,aave"
 )
 
-TOP_EQUITIES = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META", "JPM", "V", "BRK-B"]
+# GG Changed to adhere to my taste
 
+TOP_EQUITIES = ["AAPL", "BRK-B", "MSFT", "NVDA", "ANT", "JPM" ]
+# V is VISA
+# ORIGINAL TOP_EQUITIES = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META", "JPM", "V", "BRK-B"]
 # Logo URLs (Financial Modeling Prep CDN — no API key required)
 # shares_out: approximate shares outstanding (billions) used to compute live market cap
 _FMP_LOGO = "https://financialmodelingprep.com/image-stock/{}.png"
