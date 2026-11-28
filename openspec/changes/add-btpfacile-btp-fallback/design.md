@@ -15,7 +15,7 @@ btpfacile.it exposes per-ISIN pages at `https://btpfacile.it/it/btp/{ISIN}` carr
 
 **Non-Goals:**
 - No btpfacile support for BOT/CCT/CTZ (no pages there; they 404 and fall through).
-- No historical OHLCV from btpfacile (charts stay on Yahoo/Polygon).
+- No intraday history from btpfacile: the embedded chart is daily-only and covers roughly the last 2-3 months, so it serves as a short-range fallback series only; long ranges and intraday chart intervals stay on the Borsa Italiana chart API / Yahoo (see `add-borsa-italiana-btp-history`). Yahoo/Polygon remain the last-resort fallback for bond history.
 - No frontend, API, or DB schema changes (`Price.source` is free-form `String(30)`; uniqueness is per `(asset_id, price_date, price_type, source)`).
 
 ## Decisions
@@ -34,12 +34,16 @@ btpfacile.it exposes per-ISIN pages at `https://btpfacile.it/it/btp/{ISIN}` carr
 
 7. **No negative caching.** Borsa failures aren't negatively cached today; keep symmetric behavior. The 60s Redis spot cache in `get_price` already prevents hammering within a minute once any price is found.
 
+8. **History extension: reuse the same per-ISIN page, parse the embedded chart.** The page already fetched for the spot quote carries a server-rendered Chart.js block (`labels: ['29 lug', ...]` and `datasets: [{ data: ['99.78', ...] }]` — daily quotes as dot-decimal strings, % of nominal, ~2-3 months deep). `_parse_btpfacile_history(html, start, end)` extracts the two parallel arrays, maps Italian `D mon` labels to dates, and `_btpfacile_history(isin, start, end)` returns the standard `{date, open, high, low, close, volume}` rows (quote-only: OHLC = close, volume 0), ÷100-normalized and filtered to [start, end]. No extra HTTP request is needed when the page was already fetched, but the history method fetches it independently for simplicity and caching symmetry. Chain position (per `add-borsa-italiana-btp-history`): Borsa Italiana chart API → `_btpfacile_history` → Yahoo/Polygon.
+
 ## Risks / Trade-offs
 
 - [btpfacile markup changes / page structure differs from search snippets] → pin captured HTML as fixtures in tests; parse with anchored regexes and treat unparseable as `None` (falls through to Yahoo).
 - [btpfacile rate-limits us too] → single request per ISIN per spot call, 60s Redis cache upstream; failure degrades to the pre-existing chain, never worse than today.
 - [Quote timestamp missing or implausible] → fall back to run date for the Price row, mirroring the ETF branch behavior.
 - [Stale btpfacile quote during Borsa outage] → acceptable: it is a fallback, and the stored-Price-row fallback still exists one level deeper.
+- [Chart labels carry no year ('29 lug') and the series can cross Dec→Jan] → infer the year from the quote timestamp on the same page (ultimo aggiornamento) walking backwards from the last label; reject label sequences whose inferred dates fall outside a ~1-year plausibility window. Unparseable chart → None (falls through to Yahoo), never fabricated dates.
+- [btpfacile chart depth is only ~2-3 months] → history requests for longer ranges simply get the available sub-range; Borsa chart API (primary) covers long ranges, so this only matters when Borsa is down.
 
 ## Migration Plan
 
@@ -47,5 +51,5 @@ No data migration. Deploy is a code-only change; rollback = revert the commit. E
 
 ## Open Questions
 
-- Exact HTML anchors on the btpfacile per-ISIN page (quote + timestamp) — to be captured live during implementation and pinned as fixtures.
+- Exact shape of the embedded chart arrays across different BTP pages (single dataset vs multiple, label format with/without year) — pinned against the captured fixture `fixtures/btpfacile_IT0005622128.html` and, if needed, one more live capture during implementation.
 - Whether btpfacile lists any dual-ISIN placement ISINs directly — if so the alias map still applies first, which is the safe order regardless.

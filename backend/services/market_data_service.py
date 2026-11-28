@@ -529,6 +529,116 @@ class MarketDataService:
                 return self._borsa_price_per_eur(close[0]), close[1] or datetime.now(timezone.utc)
         return None
 
+    # ─── Borsa Italiana chart API (grafici) — daily history for bonds ─────
+
+    _GRAFICI_BASE = "https://grafici.borsaitaliana.it"
+    # Session JWT for the chart API. Embedded in every per-instrument chart page
+    # (<chart-allinone token="...">), global across instruments and long-lived
+    # (exp ~2125), so one in-memory copy serves all bonds. Class-level defaults
+    # keep __new__-constructed test instances working.
+    _grafici_token: Optional[str] = None
+    _grafici_token_at: float = 0.0
+    _GRAFICI_TOKEN_TTL = 3600.0
+
+    @classmethod
+    def _parse_grafici_token(cls, html: str) -> Optional[str]:
+        """JWT from the summary-chart page: <chart-allinone ... token="eyJ...">."""
+        m = re.search(r'<chart-allinone[^>]*\stoken="([^"]+)"', html, re.S)
+        return m.group(1) if m else None
+
+    async def _grafici_chart_token(self, isin: str) -> Optional[str]:
+        """Bearer token for grafici.borsaitaliana.it, cached in-memory for 1h."""
+        now = datetime.now(timezone.utc).timestamp()
+        if self._grafici_token and now - self._grafici_token_at < self._GRAFICI_TOKEN_TTL:
+            return self._grafici_token
+        try:
+            resp = await self._http.get(
+                f"{self._GRAFICI_BASE}/summary-chart/{isin}-MOTX",
+                headers=self._UA, params={"lang": "en"},
+            )
+        except Exception as e:
+            logger.debug(f"grafici summary-chart {isin}: {e}")
+            return None
+        if resp.status_code != 200:
+            logger.debug(f"grafici summary-chart {isin}: HTTP {resp.status_code}")
+            return None
+        token = self._parse_grafici_token(resp.text)
+        if token:
+            self._grafici_token = token
+            self._grafici_token_at = now
+        return token
+
+    async def _grafici_history_raw(self, isin: str) -> Optional[dict]:
+        """Raw JSON from /api/instruments/{isin},XMIL,ISIN/history/period?period=MAX.
+        Any failure (no token, non-200, bad JSON) → None; a 401 drops the cached
+        token and retries once in case it was rotated."""
+        token = await self._grafici_chart_token(isin)
+        if not token:
+            return None
+        url = f"{self._GRAFICI_BASE}/api/instruments/{isin},XMIL,ISIN/history/period"
+        headers = {**self._UA, "Authorization": f"Bearer {token}"}
+        try:
+            resp = await self._http.get(url, headers=headers, params={"period": "MAX"})
+        except Exception as e:
+            logger.debug(f"grafici history {isin}: {e}")
+            return None
+        if resp.status_code == 401 and self._grafici_token:
+            self._grafici_token = None
+            self._grafici_token_at = 0.0
+            return await self._grafici_history_raw(isin)
+        if resp.status_code != 200:
+            logger.debug(f"grafici history {isin}: HTTP {resp.status_code}")
+            return None
+        try:
+            return resp.json()
+        except Exception as e:
+            logger.debug(f"grafici history {isin}: bad JSON: {e}")
+            return None
+
+    @staticmethod
+    def _parse_grafici_history(data: dict, start: datetime, end: datetime) -> list[dict]:
+        """Chart-API response → standard {date, open, high, low, close, volume} rows.
+        history.historyDt[] carries dt (YYYYMMDD), openPx/highPx/lowPx/closePx
+        (% of nominal) and qty (volume), ascending. Unknown ISINs answer with
+        {"status": 2304, ...} and no history key → []. Rows outside [start, end]
+        or without a close are dropped."""
+        rows = []
+        for item in (data.get("history") or {}).get("historyDt") or []:
+            dt = item.get("dt") or ""
+            close = item.get("closePx")
+            if len(dt) != 8 or close is None:
+                continue
+            try:
+                day = datetime.strptime(dt, "%Y%m%d").date()
+            except ValueError:
+                continue
+            if not (start.date() <= day <= end.date()):
+                continue
+            rows.append({
+                "date": day.isoformat(),
+                "open": item.get("openPx"),
+                "high": item.get("highPx"),
+                "low": item.get("lowPx"),
+                "close": close,
+                "volume": item.get("qty") or 0,
+            })
+        return rows
+
+    async def _borsa_italiana_history(self, isin: str, start: datetime, end: datetime) -> list[dict]:
+        """Daily OHLCV history for a bond ISIN from the Borsa Italiana chart API
+        (grafici.borsaitaliana.it), normalized to EUR per EUR of nominal exactly
+        like spot prices. Dual-ISIN placement ISINs resolve to their market ISIN
+        (_market_isin) before fetching. Any failure → [] and the caller falls
+        through to btpfacile / Yahoo / Polygon."""
+        market = self._market_isin((isin or "").upper())
+        if not market:
+            return []
+        data = await self._grafici_history_raw(market)
+        if not data:
+            return []
+        rows = self._parse_grafici_history(data, start, end)
+        return self._normalize_history_rows(rows, "BOND", isin)
+
     # ─── btpfacile.it (BTP fallback provider) ─────────────────────────────
 
     async def _btpfacile_page(self, isin: str) -> Optional[str]:
@@ -724,8 +834,20 @@ class MarketDataService:
             return None
 
     async def _get_equity_history(self, symbol: str, start: datetime, end: datetime, currency: str = "USD", asset_class: Optional[str] = None, ticker: Optional[str] = None) -> list[dict]:
-        """Fetch OHLCV from Polygon or Yahoo, preferring the resolved ticker alias."""
+        """Fetch OHLCV, preferring the resolved ticker alias.
+        BOND/ISIN symbols try the Borsa Italiana chart API first, then the
+        btpfacile embedded series (add-btpfacile-btp-fallback), with
+        Polygon/Yahoo only as fallback — those have no MOT bond series."""
         lookup = ticker or symbol
+        if asset_class == "BOND" or (asset_class is None and self._is_isin(symbol)):
+            rows = await self._borsa_italiana_history(symbol, start, end)
+            if rows:
+                return rows
+            btpfacile_history = getattr(self, "_btpfacile_history", None)
+            if btpfacile_history is not None:
+                rows = await btpfacile_history(symbol, start, end)
+                if rows:
+                    return rows
         if currency.upper() != "AUD":
             try:
                 prices = await self._polygon_history(lookup, start, end)
