@@ -27,7 +27,7 @@ PIP := ./.venv/bin/pip
 
 .EXPORT_ALL_VARIABLES:
 
-.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-assets repair-etf-tickers repair-bond-isin-aliases push open help
+.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-assets repair-etf-tickers repair-bond-isin-aliases push open psql help 
 
 ensure-env: ## Create .env from .env.example if missing
 	@if [ ! -f "$(ENV_FILE)" ]; then \
@@ -131,5 +131,9 @@ push: ## Commit all changes and push - usage: make push MSG="your message"
 	git -C "$(SITE_DIR)" commit -m "$(MSG)" || echo "Nothing new to commit."
 	git -C "$(SITE_DIR)" push
 
+psql: ## Access to database
+	@docker compose exec -ti postgres psql -U invest investment_platform
+
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' Makefile
+
