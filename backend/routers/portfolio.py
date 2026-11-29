@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 
 from database import get_db
 from shared.models import Account, ApiCredential, Transaction, User
@@ -78,6 +78,7 @@ class HoldingResponse(BaseModel):
 
 class PortfolioSummaryResponse(BaseModel):
     total_market_value: float
+    cash_balance: float = 0.0
     total_cost_basis: float
     total_unrealized_gain: float
     total_unrealized_gain_pct: float
@@ -149,9 +150,11 @@ def _to_holding_response(
 def _to_summary_response(
     s: PortfolioSummary,
     period_metrics: PeriodMetrics | None = None,
+    cash_balance: Decimal = ZERO,
 ) -> PortfolioSummaryResponse:
     return PortfolioSummaryResponse(
         total_market_value=float(s.total_market_value),
+        cash_balance=float(cash_balance),
         total_cost_basis=float(s.total_cost_basis),
         total_unrealized_gain=float(s.total_unrealized_gain),
         total_unrealized_gain_pct=float(s.total_unrealized_gain_pct),
@@ -235,6 +238,36 @@ async def _earliest_transaction_at(
         query = query.where(Transaction.account_id.in_(account_ids))
     result = await db.execute(query)
     return result.scalar()
+
+
+async def _cash_balance_eur(
+    user_id: str,
+    account_ids: list[str],
+    db: AsyncSession,
+    as_of: datetime | None = None,
+) -> Decimal:
+    """Net cash (DEPOSIT - WITHDRAWAL) in the EUR reporting base for the given accounts."""
+    as_of = as_of or datetime.now(timezone.utc)
+    eur_amount = func.coalesce(
+        Transaction.net_amount_eur,
+        Transaction.net_amount * Transaction.fx_rate_to_eur,
+        0,
+    )
+    signed = case(
+        (Transaction.transaction_type == "DEPOSIT", eur_amount),
+        else_=-eur_amount,
+    )
+    query = select(func.coalesce(func.sum(signed), 0)).where(
+        Transaction.user_id == user_id,
+        Transaction.status == "SETTLED",
+        Transaction.asset_id.is_(None),
+        Transaction.transaction_type.in_(("DEPOSIT", "WITHDRAWAL")),
+        Transaction.transacted_at <= as_of,
+    )
+    if account_ids:
+        query = query.where(Transaction.account_id.in_(account_ids))
+    result = await db.execute(query)
+    return Decimal(str(result.scalar() or 0))
 
 
 def _get_engine(db: AsyncSession) -> PortfolioEngine:
@@ -672,7 +705,9 @@ async def get_portfolio_summary(
             include_holding_period_metrics=include_holding_period_metrics,
         )
 
-    result = _to_summary_response(summary, period_metrics)
+    cash_eur = await _cash_balance_eur(current_user.id, account_ids, db, summary.as_of)
+    eur_to_display = await _display_conversion_rate(display_ccy, summary.as_of)
+    result = _to_summary_response(summary, period_metrics, cash_eur * eur_to_display)
 
     return result
 

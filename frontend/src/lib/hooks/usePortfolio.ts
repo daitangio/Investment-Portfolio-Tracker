@@ -23,6 +23,7 @@ export interface Holding {
 
 export interface PortfolioSummary {
   total_market_value: number;
+  cash_balance?: number;
   total_cost_basis: number;
   total_unrealized_gain: number;
   total_unrealized_gain_pct: number;

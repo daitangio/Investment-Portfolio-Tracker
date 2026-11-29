@@ -11,7 +11,7 @@ InvestIQ can already import trade histories (CommSec, IBKR, Kraken...) and bank 
 - Assets are keyed by ISIN (`Asset.symbol` = ISIN, `Asset.isin` set, `currency="EUR"`, `asset_class` = `BOND` for Italian government bonds, `ETF` otherwise). Bonds normalize price from "% of nominal" to EUR-per-EUR so `quantity × price_per_unit = market value` holds in the FIFO engine.
 - Each holding becomes a `TRANSFER_IN` transaction dated at a user-picked as-of date (UI date picker, default today), with `price_per_unit` = average fiscal price (cost basis) and EUR→AUD FX enrichment via the existing `FXService` (RBA FXREUR). The cash section becomes a `DEPOSIT`.
 - New BTP/bond pricing source: `MarketDataService` gains a Borsa Italiana MOT branch for `BOND` assets, fetching the per-ISIN scheda page (`borsaitaliana.it/borsa/obbligazioni/mot/{type}/scheda/{ISIN}-MOTX.html`) and parsing the server-rendered last-trade/official-close price. The snapshot's own market price is stored as a `Price` row at import as a fallback, and a daily low-priority task refreshes bond closes.
-- Frontend: a separate small panel on `/dashboard/import` for Intesa Sanpaolo with a holdings-shaped preview (ISIN, quantity, cost basis, market value), as-of date picker, and account selector.
+- Frontend: a separate small panel on `/dashboard/import` for Intesa Sanpaolo with a holdings-shaped preview (ISIN, quantity, cost basis, market value), as-of date picker, account selector, and a success message shown after a successful import (saved/skipped/stale-replaced counts).
 
 ## Capabilities
 

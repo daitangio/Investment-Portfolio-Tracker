@@ -9,7 +9,7 @@ import { HoldingsTable } from "@/components/portfolio/HoldingsTable";
 import { formatCurrency, formatPercent } from "@/lib/utils/formatters";
 import {
   TrendingUp, TrendingDown, DollarSign,
-  BarChart3, Wallet, Zap, Scale, PieChart, Download
+  BarChart3, Wallet, Zap, Scale, Banknote, Download
 } from "lucide-react";
 import { useCurrency } from "@/lib/context/CurrencyContext";
 import clsx from "clsx";
@@ -83,8 +83,6 @@ export default function DashboardPage() {
   const periodPnl = portfolio?.period_pnl ?? 0;
   const periodIncome = portfolio?.period_income ?? 0;
   const periodRealized = portfolio?.period_realized_gain ?? 0;
-  const periodRealizedShort = portfolio?.period_realized_gain_short ?? 0;
-  const periodRealizedLong = portfolio?.period_realized_gain_long ?? 0;
   const totalPnlPositive = periodPnl >= 0;
   const unrealizedPositive = (portfolio?.total_unrealized_gain ?? 0) >= 0;
   const realizedPositive = periodRealized >= 0;
@@ -96,12 +94,18 @@ export default function DashboardPage() {
     return acc;
   }, {});
   const allocationTotal = Object.values(allocationByAssetClass).reduce((sum, value) => sum + value, 0);
+  const cashBalance = Math.max(portfolio?.cash_balance ?? 0, 0);
+  const allocationDenominator = allocationTotal + cashBalance;
   const allocationPctByAssetClass = Object.fromEntries(
     Object.entries(allocationByAssetClass).map(([key, value]) => [
       key,
-      allocationTotal > 0 ? (value / allocationTotal) * 100 : 0,
+      allocationDenominator > 0 ? (value / allocationDenominator) * 100 : 0,
     ])
   );
+  if (cashBalance > 0 && allocationDenominator > 0) {
+    // GG This is also the legenda
+    allocationPctByAssetClass.Cash = (cashBalance / allocationDenominator) * 100;
+  }
   const periodReturn = portfolio?.period_pnl_pct ?? 0;
   const periodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label ?? period;
   const effectiveStartLabel = portfolio?.period_start
@@ -325,10 +329,10 @@ export default function DashboardPage() {
           loading={portfolioLoading}
         />
         <MetricCard
-          title="Tax Split"
-          value={portfolioLoading ? null : `${formatCurrency(periodRealizedShort, true, ccy)} / ${formatCurrency(periodRealizedLong, true, ccy)}`}
-          subtitle="ST / LT realized"
-          icon={<PieChart className="w-4 h-4" />}
+          title="Cash"
+          value={portfolioLoading ? null : formatCurrency(portfolio?.cash_balance ?? 0, false, ccy)}
+          subtitle="Net deposits (DEPOSIT − WITHDRAWAL)"
+          icon={<Banknote className="w-4 h-4" />}
           compact
           loading={portfolioLoading}
           highlighted={isToggled}

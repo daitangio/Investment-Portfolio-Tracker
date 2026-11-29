@@ -85,5 +85,20 @@ The system SHALL expose POST /api/v1/isp-import/upload (parse + FX-enrich + prev
 The system SHALL provide a dedicated panel on the dashboard import page with a file picker, as-of date picker (default today), destination account selector, and a holdings preview table (ISIN, description, quantity, cost basis, market value, AUD value) with per-row selection and a confirm button.
 
 #### Scenario: Panel flow
-- **WHEN** the user uploads a patrimoine file in the Intesa panel, picks a date and an account, and confirms
+- **WHEN** the user uploads a patrimonio file in the Intesa panel, picks a date and an account, and confirms
 - **THEN** the holdings are saved to that account dated as picked and the UI shows the saved count
+
+### Requirement: Success message after import
+The system SHALL display a success message in the Intesa import panel immediately after a successful confirm, reporting how many rows were saved, how many duplicates were skipped, and how many stale snapshot positions were removed, together with a note that the imported lots are dated at the chosen as-of date. The message SHALL remain visible until the user starts another import.
+
+#### Scenario: Successful import shows a summary message
+- **WHEN** /api/v1/isp-import/confirm succeeds and returns saved / skipped_duplicates / deleted_stale counts
+- **THEN** the panel shows "Snapshot imported: N rows saved" (plus skipped/stale counts when non-zero), the as-of note, and an "Import another file" action
+
+#### Scenario: Re-import reports replaced positions
+- **WHEN** a confirm replaces a previous snapshot (deleted_stale > 0)
+- **THEN** the success message also states how many stale positions were removed
+
+#### Scenario: All-duplicate confirm still gives feedback
+- **WHEN** confirm returns saved = 0 with skipped_duplicates > 0
+- **THEN** the panel still shows the feedback message ("0 rows saved · N duplicates skipped") instead of staying silent
