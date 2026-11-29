@@ -32,6 +32,7 @@
 
 - [x] 5.1 Add an "Intesa Sanpaolo" panel component: file picker (.xlsx), as-of date input (default today), account selector, upload → preview table (ISIN, description, qty, cost basis, market value, AUD) with row checkboxes and confirm button calling `/api/v1/isp-import/upload|confirm`; verify `make type-check` (tsc --noEmit) passes
 - [x] 5.2 Show saved/skipped counts and a CGT note ("lots dated as-of; CGT discount applies after 365 days") after confirm; verify via type-check and a manual render check
+- [x] 5.3 Default the destination-account selector to the Intesa Sanpaolo account and offer "＋ Intesa Sanpaolo (new account, EUR)" when missing; auto-create via POST /portfolio/accounts on upload/confirm in `IspImportPanel.tsx`; verify `make type-check` passes
 
 ## 6. Integration verification
 

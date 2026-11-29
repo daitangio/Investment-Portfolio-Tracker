@@ -37,6 +37,7 @@ from services.isp_portfolio_import import (
     BOND_PREFIX_SEGMENTS,
     INSTITUTION,
     _bond_segment,
+    exchange_for_asset_class,
     parse_it_number,
     scoped_hash,
 )
@@ -74,7 +75,7 @@ class IspTrade:
     fees: Decimal                   # folded fee sum (engine-sign-adjusted)
     net_amount: Decimal             # TOTALE
     currency: str = "EUR"
-    asset_class: str = "ETF"        # BOND | ETF
+    asset_class: str = "ETF"        # BOND | ETF | EQUITY
     sede: Optional[str] = None
     executed_at: Optional[datetime] = None
     settled_at: Optional[datetime] = None
@@ -263,20 +264,26 @@ def parse_trade_block(block: str) -> Optional[IspTrade]:
                         raw_fee_lines.append({"label": label, "amount": float(val)})
                     break
 
-    # Bond vs ETF: sede or description
-    is_bond = False
+    # Asset class from the execution venue (sede) or description:
+    # "IT MOT TIT.STATO CLEAN" -> bond, "IT ETFP ETF" -> ETFPlus,
+    # "IT MTA ..." -> equity (azione) on MTA — not an ETF.
     sede_upper = (sede or "").upper()
     if any(k in sede_upper for k in ("MOT", "HMTF", "TIT.STATO", "BOND")):
-        is_bond = True
-    if not is_bond and _bond_segment(description):
-        is_bond = True
+        asset_class = "BOND"
+    elif "ETF" in sede_upper:
+        asset_class = "ETF"
+    elif "MTA" in sede_upper or "AZION" in sede_upper:
+        asset_class = "EQUITY"
+    elif _bond_segment(description):
+        asset_class = "BOND"
+    else:
+        asset_class = "ETF"
+    is_bond = asset_class == "BOND"
 
     if is_bond:
         price_per_unit = (price_per_unit_raw / 100) if price_per_unit_raw is not None else None
-        asset_class = "BOND"
     else:
         price_per_unit = price_per_unit_raw
-        asset_class = "ETF"
 
     # net_amount: prefer TOTALE; fall back to qty*price
     if 'net_amount' not in dir() or net_amount is None:
@@ -407,9 +414,9 @@ async def confirm_trades(
             name=t.description or t.isin,
             asset_class=t.asset_class,
             currency="EUR",
-            exchange="MOT" if t.asset_class == "BOND" else "ETFPLUS",
+            exchange=exchange_for_asset_class(t.asset_class),
         )
-        # ETFs/funds: resolve the ISIN to a Yahoo ticker once so live pricing works
+        # ETFs/equities: resolve the ISIN to a Yahoo ticker once so live pricing works
         if market_data is not None and t.asset_class != "BOND" and not asset.polygon_ticker:
             ticker = await market_data.resolve_isin_to_ticker(t.isin)
             if ticker:

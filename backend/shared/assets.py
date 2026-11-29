@@ -72,4 +72,12 @@ async def get_or_create_asset_by_isin(
         )
         db.add(asset)
         await db.flush()
+    else:
+        # A fresh import is authoritative for the ISIN-keyed instrument's class
+        # and venue: an equity first stored as ETF/ETFPLUS must become EQUITY/MTA
+        # on re-import, not keep the stale classification.
+        if asset_class and asset.asset_class != asset_class:
+            asset.asset_class = asset_class
+        if exchange and asset.exchange != exchange:
+            asset.exchange = exchange
     return asset

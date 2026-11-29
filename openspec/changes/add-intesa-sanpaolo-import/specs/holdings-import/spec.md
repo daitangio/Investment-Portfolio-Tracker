@@ -88,6 +88,17 @@ The system SHALL provide a dedicated panel on the dashboard import page with a f
 - **WHEN** the user uploads a patrimonio file in the Intesa panel, picks a date and an account, and confirms
 - **THEN** the holdings are saved to that account dated as picked and the UI shows the saved count
 
+### Requirement: Destination account defaults to Intesa Sanpaolo, auto-created if missing
+The system SHALL default the panel's destination-account selector to the existing account whose institution or name is "Intesa Sanpaolo"; when no such account exists, the selector SHALL offer a "＋ Intesa Sanpaolo (new account, EUR)" option, and selecting it SHALL create the account (name/institution "Intesa Sanpaolo", account_type BROKERAGE, currency EUR) via POST /portfolio/accounts on upload/confirm and use the new account id for the import.
+
+#### Scenario: No Intesa account exists
+- **WHEN** the user opens the Intesa panel and no account has institution/name "Intesa Sanpaolo"
+- **THEN** the selector defaults to the "new account" option, and uploading a file creates the Intesa Sanpaolo EUR brokerage account and imports into it
+
+#### Scenario: Intesa account already exists
+- **WHEN** an account with institution "Intesa Sanpaolo" exists
+- **THEN** the selector defaults to that account and no new account is created
+
 ### Requirement: Success message after import
 The system SHALL display a success message in the Intesa import panel immediately after a successful confirm, reporting how many rows were saved, how many duplicates were skipped, and how many stale snapshot positions were removed, together with a note that the imported lots are dated at the chosen as-of date. The message SHALL remain visible until the user starts another import.
 

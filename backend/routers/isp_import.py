@@ -207,3 +207,9 @@ async def confirm_patrimonio(
     finally:
         await market_data._http.aclose()
 
+    return IspConfirmResponse(
+        saved=result["saved"],
+        skipped_duplicates=result["skipped_duplicates"],
+        deleted_stale=result["deleted_stale"],
+    )
+

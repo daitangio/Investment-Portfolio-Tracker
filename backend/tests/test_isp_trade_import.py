@@ -138,6 +138,54 @@ class ParseDoublePdfTests(unittest.TestCase):
         self.assertEqual(len(set(h)), 2)
 
 
+class ParseVenueClassificationTests(unittest.TestCase):
+    """The 'Sede di Esecuzione' venue decides the asset class: MOT -> BOND,
+    ETFP -> ETF, MTA (azioni) -> EQUITY — an MTA stock is not an ETF."""
+
+    BLOCK = (
+        " INTE1234567890123 26/11/2026 ESEGUITO\n"
+        "Codice e descrizione Titolo:\n"
+        "780110 IT0003128367 ENEL\n"
+        "Descrizione operazione :\n"
+        "ACQUISTO ESECUZIONE DI ORDINI\n"
+        "Eseguito per :\n"
+        "1.000\n"
+        "Data e ora di esecuzione :\n"
+        "26/11/2026 11 18 01\n"
+        "Sede di Esecuzione :\n"
+        "{sede}\n"
+        "Data di regolamento : 28/11/2026\n"
+        "PREZZO  9,362000 EUR 9.362,00\n"
+        "TOTALE  EUR 9.362,00\n"
+    )
+
+    def test_mta_sede_classified_as_equity(self):
+        t = parse_trade_block(self.BLOCK.format(sede="IT MTA Azioni"))
+        self.assertIsNotNone(t)
+        self.assertEqual(t.isin, "IT0003128367")
+        self.assertEqual(t.description, "ENEL")
+        self.assertEqual(t.asset_class, "EQUITY")
+        # per-unit price, not % of nominal
+        self.assertEqual(t.price_per_unit, Decimal("9.362"))
+        self.assertEqual(t.quantity, Decimal("1000"))
+        self.assertEqual(t.net_amount, Decimal("9362.00"))
+
+    def test_etfp_sede_classified_as_etf(self):
+        block = self.BLOCK.format(sede="IT ETFP ETF").replace(
+            "IT0003128367 ENEL", "IE00B1YZSC51 ISHARES CORE MSCI EU")
+        t = parse_trade_block(block)
+        self.assertEqual(t.asset_class, "ETF")
+        self.assertEqual(t.price_per_unit, Decimal("9.362"))
+
+    def test_mot_sede_still_classified_as_bond(self):
+        block = self.BLOCK.format(sede="IT MOT TIT.STATO CLEAN").replace(
+            "IT0003128367 ENEL", "IT0005735201 BTPVAL 27OT31 STEPUP")
+        t = parse_trade_block(block)
+        self.assertEqual(t.asset_class, "BOND")
+        # bond price normalized from % of nominal
+        self.assertEqual(t.price_per_unit, Decimal("0.09362"))
+
+
 class _FakeResult:
     def __init__(self, items):
         self._items = list(items)
@@ -257,6 +305,28 @@ class ConfirmTests(unittest.IsolatedAsyncioTestCase):
         db = _FakeDb([[]])
         with self.assertRaises(LookupError):
             await mod.confirm_trades(db, "u1", "missing", [], set())
+
+    async def test_confirm_equity_trade_gets_mta_exchange(self):
+        from shared.models import Account, Asset
+
+        import services.isp_trade_import as mod
+        from services.isp_trade_import import IspTradePreviewItem
+
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        item = IspTradePreviewItem(
+            import_hash="h-enel", ordine="INTE1", isin="IT0003128367", description="ENEL",
+            transaction_type="BUY", asset_class="EQUITY",
+            quantity=Decimal("1000"), price_per_unit=Decimal("9.362"), fees=Decimal("0"),
+            net_amount=Decimal("9362.00"), executed_at=datetime(2026, 11, 26, 11, 18, 1),
+            fx_rate_to_eur=Decimal("1.0"),
+        )
+        db = _FakeDb([[account], [], []])
+        result = await mod.confirm_trades(db, "u1", "acct-1", [item], {"h-enel"})
+        self.assertEqual(result, {"saved": 1, "skipped_duplicates": 0})
+        assets = [o for o in db.added if isinstance(o, Asset)]
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0].asset_class, "EQUITY")
+        self.assertEqual(assets[0].exchange, "MTA")
 
 
 class _FakeUpload:

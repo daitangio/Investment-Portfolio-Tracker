@@ -10,7 +10,9 @@ File quirks handled here:
   - every cell is Italian-locale text: "." thousands, "," decimal, " €"/" %"
   - repeated section headers, "Totale ..." total rows, blank rows
   - bonds (BTP/BOT/...) quote price as % of nominal with quantity = nominal €;
-    ETFs quote €/unit — disambiguated per row via the file's own fiscal value
+    ETFs and equities quote €/unit — disambiguated per row via the file's own
+    fiscal value, and classified by the sheet's section totals ("Totale
+    Azioni" → EQUITY, "Totale Titoli di stato" → BOND, "Totale ETF/ETC/ETN" → ETF)
   - the bottom "Liquidità"/"Saldo"/"Conto" rows carry the EUR cash balance
 """
 from __future__ import annotations
@@ -53,6 +55,30 @@ BOND_PREFIX_SEGMENTS = [
     ("CCT", "cct"),
     ("CTZ", "ctz"),
 ]
+
+
+def exchange_for_asset_class(asset_class: str) -> str:
+    """Borsa Italiana market segment for an imported instrument:
+    bonds trade on MOT, ETFs/ETCs on ETFPlus, equities (azioni) on MTA."""
+    return {"BOND": "MOT", "ETF": "ETFPLUS"}.get((asset_class or "").upper(), "MTA")
+
+
+def _section_asset_class(section: Optional[str]) -> Optional[str]:
+    """Map a patrimonio sheet section total ("Totale Azioni", "Totale ETF", ...)
+    to an asset class. The section headers are authoritative: a sheet can hold
+    azioni (equities) that must not be classified as ETFPLUS instruments.
+    Returns None for unrecognized sections (caller falls back to heuristics)."""
+    if not section:
+        return None
+    s = section.upper()
+    # word-boundary matches: "Obbligazioni" must not trip the "AZION" rule
+    if re.search(r"\bAZION", s):
+        return "EQUITY"
+    if re.search(r"\bETF|\bETC|\bETN", s):
+        return "ETF"
+    if re.search(r"\bSTATO|\bOBBLIGAZ", s):
+        return "BOND"
+    return None
 
 
 # ─── Italian-locale parsing ──────────────────────────────────────────────────
@@ -115,7 +141,7 @@ class IspHolding:
     market_value: Optional[Decimal]   # Controvalore €
     fiscal_value: Optional[Decimal]   # Controvalore di carico fiscale €
     var_eur: Optional[Decimal]
-    asset_class: str                  # BOND | ETF
+    asset_class: str                  # BOND | ETF | EQUITY
     mot_segment: Optional[str]        # Borsa Italiana path segment for bonds
     quote_time: Optional[str]
     raw: dict
@@ -198,6 +224,7 @@ def parse_patrimonio(content: bytes) -> IspSnapshot:
         raise ValueError("Not an Intesa Sanpaolo patrimonio file (missing Descrizione/ISIN/Controvalore headers)")
 
     holdings: list[IspHolding] = []
+    pending: list[tuple[list, str, str]] = []  # (row, desc, isin) awaiting their section total
     cash_eur = ZERO
     deposit_account = None
     grand_total = None
@@ -207,11 +234,17 @@ def parse_patrimonio(content: bytes) -> IspSnapshot:
         isin = _cell(row, COL_ISIN).upper()
 
         if isin and ISIN_RE.match(isin):
-            holdings.append(_parse_holding_row(row, desc, isin))
+            pending.append((row, desc, isin))
             continue
 
         low = desc.lower()
-        if low.startswith("deposito amministrato"):
+        if low.startswith("totale "):
+            # section total ("Totale Azioni" / "Totale Titoli di stato" / "Totale ETF" / ...)
+            # closes the block of holdings above it and classifies them
+            for prow, pdesc, pisin in pending:
+                holdings.append(_parse_holding_row(prow, pdesc, pisin, section=desc))
+            pending = []
+        elif low.startswith("deposito amministrato"):
             deposit_account = desc
         elif desc == "Investimenti":
             # grand total sits in the last numeric cell of the row
@@ -228,6 +261,10 @@ def parse_patrimonio(content: bytes) -> IspSnapshot:
                     cash_eur = v
                     break
 
+    # holdings after the last section total (no "Totale ..." row): heuristic only
+    for prow, pdesc, pisin in pending:
+        holdings.append(_parse_holding_row(prow, pdesc, pisin))
+
     return IspSnapshot(
         holdings=holdings,
         cash_eur=cash_eur,
@@ -237,7 +274,7 @@ def parse_patrimonio(content: bytes) -> IspSnapshot:
     )
 
 
-def _parse_holding_row(row: list, desc: str, isin: str) -> IspHolding:
+def _parse_holding_row(row: list, desc: str, isin: str, section: Optional[str] = None) -> IspHolding:
     quantity = parse_it_number(row[COL_QTY]) or ZERO
     fiscal_quoted = parse_it_number(row[COL_FISCAL])
     market_quoted = parse_it_number(row[COL_MKT])
@@ -254,6 +291,14 @@ def _parse_holding_row(row: list, desc: str, isin: str) -> IspHolding:
     if not is_bond and _bond_segment(desc):
         is_bond = True
 
+    # The sheet's section total ("Totale Azioni" etc.) is authoritative for the
+    # asset class — e.g. ENEL (IT0003128367) sits under "Totale Azioni" and is an
+    # equity on MTA, not an ETFPLUS instrument.
+    section_class = _section_asset_class(section)
+    if section_class == "BOND":
+        is_bond = True
+    asset_class = section_class or ("BOND" if is_bond else "ETF")
+
     if is_bond:
         price_per_unit = (fiscal_quoted / 100) if fiscal_quoted is not None else None
         market_per_unit = (market_quoted / 100) if market_quoted is not None else None
@@ -261,7 +306,6 @@ def _parse_holding_row(row: list, desc: str, isin: str) -> IspHolding:
         price_per_unit = fiscal_quoted
         market_per_unit = market_quoted
 
-    asset_class = "BOND" if is_bond else "ETF"
     segment = _bond_segment(desc) if is_bond else None
 
     raw = {f"col{i}": (str(v) if v is not None else None) for i, v in enumerate(row)}
@@ -420,9 +464,9 @@ async def confirm_snapshot(
             name=h.description,
             asset_class=h.asset_class,
             currency="EUR",
-            exchange="MOT" if h.asset_class == "BOND" else "ETFPLUS",
+            exchange=exchange_for_asset_class(h.asset_class),
         )
-        # ETFs/funds: resolve the ISIN to a Yahoo ticker once so live pricing works
+        # ETFs/equities: resolve the ISIN to a Yahoo ticker once so live pricing works
         if market_data is not None and h.asset_class != "BOND" and not asset.polygon_ticker:
             ticker = await market_data.resolve_isin_to_ticker(h.isin)
             if ticker:

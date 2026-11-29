@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { useAccounts } from "@/lib/hooks/usePortfolio";
 import { formatCurrency } from "@/lib/utils/formatters";
@@ -49,21 +49,60 @@ interface IspConfirmResponse {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+// Sentinel for "create the Intesa Sanpaolo account on demand"
+const NEW_INTESA_ACCOUNT = "__new_intesa__";
+const INTESA_LABEL = "Intesa Sanpaolo";
+
 export default function IspImportPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
   const [accountId, setAccountId] = useState("");
+  const [createdAccountId, setCreatedAccountId] = useState<string | null>(null);
   const [asOf, setAsOf] = useState(todayIso());
   const [preview, setPreview] = useState<IspPreview | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmed, setConfirmed] = useState<IspConfirmResponse | null>(null);
   const { data: accounts } = useAccounts();
 
+  const accountList = (accounts ?? []) as { id: string; name: string; institution_name?: string | null }[];
+  const intesaAccount = accountList.find(
+    (a) => a.institution_name === INTESA_LABEL || a.name === INTESA_LABEL,
+  );
+
+  // Default the destination to the Intesa Sanpaolo account — offer creating it
+  // ("new account") when it does not exist yet.
+  useEffect(() => {
+    if (!accountId && accounts) {
+      setAccountId(intesaAccount?.id ?? NEW_INTESA_ACCOUNT);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts]);
+
+  // Resolve the selected combo value to a real account id, auto-creating the
+  // Intesa Sanpaolo brokerage account (EUR) when the sentinel is selected.
+  const resolveAccountId = async (): Promise<string | null> => {
+    if (createdAccountId) return createdAccountId;
+    if (accountId !== NEW_INTESA_ACCOUNT) return accountId || null;
+    const resp = await api.post("/portfolio/accounts", {
+      name: INTESA_LABEL,
+      institution_name: INTESA_LABEL,
+      account_type: "BROKERAGE",
+      currency: "EUR",
+    });
+    await queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+    const id = resp.data.id as string;
+    setCreatedAccountId(id);
+    setAccountId(id);
+    return id;
+  };
+
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
+      const resolved = await resolveAccountId();
       const form = new FormData();
       form.append("file", file);
       form.append("as_of", asOf);
-      if (accountId) form.append("account_id", accountId);
+      if (resolved) form.append("account_id", resolved);
       const { data } = await api.post("/isp-import/upload", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
@@ -79,8 +118,10 @@ export default function IspImportPanel() {
   const confirmMutation = useMutation({
     mutationFn: async () => {
       if (!preview) return null;
+      const resolved = await resolveAccountId();
+      if (!resolved) return null;
       const { data } = await api.post("/isp-import/confirm", {
-        account_id: accountId,
+        account_id: resolved,
         as_of: asOf,
         import_hashes: [...selected, preview.cash_hash],
         cash_hash: preview.cash_hash,
@@ -135,11 +176,19 @@ export default function IspImportPanel() {
             className="w-full bg-gray-800 border border-gray-700 text-gray-200 rounded-lg px-3 py-2 text-sm"
           >
             <option value="">Select account…</option>
-            {(accounts ?? []).map((a: { id: string; name: string }) => (
+            {accountList.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
+                {a.institution_name && a.institution_name !== a.name
+                  ? ` (${a.institution_name})`
+                  : ""}
               </option>
             ))}
+            {!intesaAccount && (
+              <option value={NEW_INTESA_ACCOUNT}>
+                ＋ {INTESA_LABEL} (new account, EUR)
+              </option>
+            )}
           </select>
         </div>
         <div>
