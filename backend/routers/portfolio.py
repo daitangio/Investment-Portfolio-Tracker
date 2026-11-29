@@ -31,7 +31,6 @@ class AccountCreate(BaseModel):
     account_type: str  # BROKERAGE|IRA|ROTH_IRA|401K|CRYPTO_EXCHANGE|WALLET
     account_subtype: Optional[str] = None
     currency: str = "USD"
-    is_taxable: bool = True
 
 
 class AccountResponse(BaseModel):
@@ -41,7 +40,6 @@ class AccountResponse(BaseModel):
     account_type: str
     account_subtype: Optional[str]
     currency: str
-    is_taxable: bool
     is_active: bool
     has_api_connection: bool = False
     api_provider: Optional[str] = None
@@ -82,8 +80,6 @@ class PortfolioSummaryResponse(BaseModel):
     total_cost_basis: float
     total_unrealized_gain: float
     total_unrealized_gain_pct: float
-    total_realized_gain_short: float
-    total_realized_gain_long: float
     total_realized_gain: float
     total_income: float
     total_pnl: float
@@ -96,8 +92,6 @@ class PortfolioSummaryResponse(BaseModel):
     period_start: Optional[datetime] = None
     period_end: Optional[datetime] = None
     period_market_value_change: Optional[float] = None
-    period_realized_gain_short: Optional[float] = None
-    period_realized_gain_long: Optional[float] = None
     period_realized_gain: Optional[float] = None
     period_income: Optional[float] = None
     period_pnl: Optional[float] = None
@@ -109,8 +103,6 @@ class PeriodMetrics(BaseModel):
     period_start: datetime
     period_end: datetime
     market_value_change: float
-    realized_gain_short: float
-    realized_gain_long: float
     realized_gain: float
     income: float
     pnl: float
@@ -158,8 +150,6 @@ def _to_summary_response(
         total_cost_basis=float(s.total_cost_basis),
         total_unrealized_gain=float(s.total_unrealized_gain),
         total_unrealized_gain_pct=float(s.total_unrealized_gain_pct),
-        total_realized_gain_short=float(s.total_realized_gain_short),
-        total_realized_gain_long=float(s.total_realized_gain_long),
         total_realized_gain=float(s.total_realized_gain),
         total_income=float(s.total_income),
         total_pnl=float(s.total_pnl),
@@ -172,8 +162,6 @@ def _to_summary_response(
         period_start=period_metrics.period_start if period_metrics else None,
         period_end=period_metrics.period_end if period_metrics else None,
         period_market_value_change=period_metrics.market_value_change if period_metrics else None,
-        period_realized_gain_short=period_metrics.realized_gain_short if period_metrics else None,
-        period_realized_gain_long=period_metrics.realized_gain_long if period_metrics else None,
         period_realized_gain=period_metrics.realized_gain if period_metrics else None,
         period_income=period_metrics.income if period_metrics else None,
         period_pnl=period_metrics.pnl if period_metrics else None,
@@ -193,7 +181,6 @@ def _to_account_response(
         account_type=account.account_type,
         account_subtype=account.account_subtype,
         currency=account.currency,
-        is_taxable=account.is_taxable,
         is_active=account.is_active,
         has_api_connection=account.id in (api_account_ids or set()),
         api_provider=(api_providers_by_account or {}).get(account.id),
@@ -473,8 +460,6 @@ async def _compute_period_metrics(
             period_start=start,
             period_end=end,
             market_value_change=0,
-            realized_gain_short=0,
-            realized_gain_long=0,
             realized_gain=0,
             income=0,
             pnl=0,
@@ -498,9 +483,7 @@ async def _compute_period_metrics(
         return Decimal(str(value or 0))
 
     unrealized_delta = dec(current_summary.total_unrealized_gain) - dec(start_summary.total_unrealized_gain)
-    realized_short = dec(current_summary.total_realized_gain_short) - dec(start_summary.total_realized_gain_short)
-    realized_long = dec(current_summary.total_realized_gain_long) - dec(start_summary.total_realized_gain_long)
-    realized = realized_short + realized_long
+    realized = dec(current_summary.total_realized_gain) - dec(start_summary.total_realized_gain)
     # Income is a cash-flow metric. Sum the period ledger directly instead of
     # subtracting two reconstructed lifetime summaries: the latter can miss
     # valid importer shapes and can inherit stale historical cache entries.
@@ -538,8 +521,6 @@ async def _compute_period_metrics(
         period_start=start,
         period_end=end,
         market_value_change=round(float(unrealized_delta), 2),
-        realized_gain_short=round(float(realized_short), 2),
-        realized_gain_long=round(float(realized_long), 2),
         realized_gain=round(float(realized), 2),
         income=round(float(income), 2),
         pnl=round(float(pnl), 2),
@@ -578,7 +559,6 @@ async def create_account(
         account_type=body.account_type,
         account_subtype=body.account_subtype,
         currency=body.currency.upper(),
-        is_taxable=body.is_taxable,
     )
     db.add(account)
     await db.commit()
@@ -674,7 +654,6 @@ async def get_portfolio_summary(
             return _to_summary_response(PortfolioSummary(
                 total_market_value=Decimal(0), total_cost_basis=Decimal(0),
                 total_unrealized_gain=Decimal(0), total_unrealized_gain_pct=Decimal(0),
-                total_realized_gain_short=Decimal(0), total_realized_gain_long=Decimal(0),
                 total_realized_gain=Decimal(0), total_income=Decimal(0),
                 total_pnl=Decimal(0), total_pnl_pct=Decimal(0),
                 dividend_income=Decimal(0), staking_income=Decimal(0),

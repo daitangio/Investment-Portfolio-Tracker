@@ -50,7 +50,6 @@ class Account(Base):
     account_subtype: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     broker_account_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    is_taxable: Mapped[bool] = mapped_column(Boolean, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     sync_status: Mapped[str] = mapped_column(String(20), default="NEVER")
@@ -127,8 +126,6 @@ class Transaction(Base):
     tax_withheld: Mapped[Optional[Decimal]] = mapped_column(Numeric(28, 10), nullable=True)
     dividend_per_share: Mapped[Optional[Decimal]] = mapped_column(Numeric(28, 10), nullable=True)
     ex_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    franking_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 6), nullable=True)
-    franking_credit: Mapped[Optional[Decimal]] = mapped_column(Numeric(28, 10), nullable=True)
 
     # Corporate action fields
     split_ratio: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 6), nullable=True)

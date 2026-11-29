@@ -54,7 +54,7 @@ class FxEvent:
     occurred_at: datetime
     currency: str
     amount: Decimal
-    kind: str  # dividend|staking|realized_short|realized_long
+    kind: str  # dividend|staking
     fx_rate_to_eur: Optional[Decimal] = None
 
 
@@ -69,7 +69,6 @@ class RealizedFxEvent:
     cost_currency: str
     cost_acquired_at: datetime
     cost_fx_rate_to_eur: Optional[Decimal]
-    kind: str  # realized_short|realized_long
 
 
 @dataclass
@@ -81,9 +80,7 @@ class PortfolioState:
     # asset_id → total quantity (derived from lots)
     quantities: dict[str, Decimal] = field(default_factory=dict)
     # Realized gains (in original currencies — converted at display time)
-    realized_gain_short: Decimal = ZERO
-    realized_gain_long: Decimal = ZERO
-    realized_gains_by_currency: dict[str, dict[str, Decimal]] = field(default_factory=dict)
+    realized_gain: Decimal = ZERO
     # Income
     dividend_income: Decimal = ZERO
     staking_income: Decimal = ZERO
@@ -134,8 +131,6 @@ class PortfolioSummary:
     total_cost_basis: Decimal
     total_unrealized_gain: Decimal
     total_unrealized_gain_pct: Decimal
-    total_realized_gain_short: Decimal
-    total_realized_gain_long: Decimal
     total_realized_gain: Decimal
     total_income: Decimal
     total_pnl: Decimal
@@ -177,7 +172,7 @@ class PortfolioEngine:
         # Include account_ids in cache key so different account combos don't collide
         acc_hash = hashlib.md5(",".join(sorted(account_ids or [])).encode()).hexdigest()[:8] if account_ids else "all"
         display_ccy = _norm_ccy(display_currency)
-        cache_key = f"portfolio:{user_id}:summary:{as_of.date()}:{acc_hash}:{display_ccy}"
+        cache_key = f"portfolio:{user_id}:summary:v2:{as_of.date()}:{acc_hash}:{display_ccy}"
         cached = await cache_get(cache_key)
         if cached and as_of.date() < datetime.now(timezone.utc).date():
             return PortfolioSummary(**cached)
@@ -351,15 +346,7 @@ class PortfolioEngine:
             lot_cost = sell_qty * lot.cost_basis_per_unit
             lot_gain = lot_proceeds - lot_cost
 
-            # Determine short/long term (>= 365 days = long term)
-            holding_days = (txn.transacted_at - lot.acquired_at).days
-            is_long_term = holding_days >= 365
-
-            kind = "realized_long" if is_long_term else "realized_short"
-            if is_long_term:
-                state.realized_gain_long += lot_gain
-            else:
-                state.realized_gain_short += lot_gain
+            state.realized_gain += lot_gain
             state.realized_fx_events.append(RealizedFxEvent(
                 occurred_at=txn.transacted_at,
                 proceeds=lot_proceeds,
@@ -369,7 +356,6 @@ class PortfolioEngine:
                 cost_currency=_norm_ccy(lot.currency),
                 cost_acquired_at=lot.acquired_at,
                 cost_fx_rate_to_eur=lot.fx_rate_to_eur,
-                kind=kind,
             ))
 
             lot.quantity_remaining -= sell_qty
@@ -795,8 +781,7 @@ class PortfolioEngine:
         # Convert income + realized gains to EUR first, then display currency.
         dividend_eur = ZERO
         staking_eur = ZERO
-        realized_short_eur = ZERO
-        realized_long_eur = ZERO
+        realized_eur = ZERO
         if state.fx_events or state.realized_fx_events:
             for ev in state.fx_events:
                 converted = amount_to_eur(ev.amount, ev.currency, ev.occurred_at, ev.fx_rate_to_eur)
@@ -818,23 +803,17 @@ class PortfolioEngine:
                     ev.cost_acquired_at,
                     ev.cost_fx_rate_to_eur,
                 )
-                gain = proceeds - cost
-                if ev.kind == "realized_short":
-                    realized_short_eur += gain
-                elif ev.kind == "realized_long":
-                    realized_long_eur += gain
+                realized_eur += proceeds - cost
         else:
             # Fallback for older data
             dividend_eur = state.dividend_income
             staking_eur = state.staking_income
-            realized_short_eur = state.realized_gain_short
-            realized_long_eur = state.realized_gain_long
+            realized_eur = state.realized_gain
 
-        realized_short_display = eur_to_display(realized_short_eur)
-        realized_long_display = eur_to_display(realized_long_eur)
+        realized_display = eur_to_display(realized_eur)
         dividend_display = eur_to_display(dividend_eur)
         staking_display = eur_to_display(staking_eur)
-        total_realized_display = realized_short_display + realized_long_display
+        total_realized_display = realized_display
         total_income_display = dividend_display + staking_display
         total_pnl = total_unrealized + total_realized_display + total_income_display
         total_pnl_pct = (
@@ -847,8 +826,6 @@ class PortfolioEngine:
             total_cost_basis=total_cost_basis,
             total_unrealized_gain=total_unrealized,
             total_unrealized_gain_pct=total_unrealized_pct,
-            total_realized_gain_short=realized_short_display,
-            total_realized_gain_long=realized_long_display,
             total_realized_gain=total_realized_display,
             total_income=total_income_display,
             total_pnl=total_pnl,
@@ -866,8 +843,6 @@ class PortfolioEngine:
             "total_cost_basis": str(summary.total_cost_basis),
             "total_unrealized_gain": str(summary.total_unrealized_gain),
             "total_unrealized_gain_pct": str(summary.total_unrealized_gain_pct),
-            "total_realized_gain_short": str(summary.total_realized_gain_short),
-            "total_realized_gain_long": str(summary.total_realized_gain_long),
             "total_realized_gain": str(summary.total_realized_gain),
             "total_income": str(summary.total_income),
             "total_pnl": str(summary.total_pnl),

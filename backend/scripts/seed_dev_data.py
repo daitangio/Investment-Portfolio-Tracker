@@ -44,7 +44,7 @@ async def seed():
         # ── Accounts ─────────────────────────────────────────────────────
         brokerage = Account(user_id=user.id, name="Fidelity Brokerage", account_type="BROKERAGE", institution_name="Fidelity")
         crypto_acct = Account(user_id=user.id, name="Coinbase Exchange", account_type="CRYPTO_EXCHANGE", institution_name="Coinbase")
-        ira = Account(user_id=user.id, name="Roth IRA", account_type="IRA", account_subtype="ROTH", institution_name="Fidelity", is_taxable=False)
+        ira = Account(user_id=user.id, name="Roth IRA", account_type="IRA", account_subtype="ROTH", institution_name="Fidelity")
         db.add_all([brokerage, crypto_acct, ira])
         await db.flush()
 

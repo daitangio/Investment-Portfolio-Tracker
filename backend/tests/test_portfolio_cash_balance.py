@@ -33,8 +33,6 @@ def make_summary() -> PortfolioSummary:
         total_cost_basis=Decimal("70000"),
         total_unrealized_gain=Decimal("10000"),
         total_unrealized_gain_pct=Decimal("14.28"),
-        total_realized_gain_short=Decimal("0"),
-        total_realized_gain_long=Decimal("0"),
         total_realized_gain=Decimal("0"),
         total_income=Decimal("0"),
         total_pnl=Decimal("0"),
@@ -82,6 +80,33 @@ class CashBalanceEurTests(unittest.TestCase):
         self.assertIn("'settled'", sql)
         self.assertIn("transacted_at", sql)
         self.assertIn("account_id in (", sql)
+
+
+class RemovedTaxFieldsAbsentTests(unittest.TestCase):
+    def test_summary_response_has_no_stlt_split(self):
+        from routers.portfolio import PortfolioSummaryResponse, PeriodMetrics
+        for model in (PortfolioSummaryResponse, PeriodMetrics):
+            for field in ("total_realized_gain_short", "total_realized_gain_long",
+                          "period_realized_gain_short", "period_realized_gain_long",
+                          "realized_gain_short", "realized_gain_long"):
+                self.assertNotIn(field, model.model_fields)
+
+    def test_account_and_transaction_responses_have_no_tax_metadata(self):
+        from routers.portfolio import AccountCreate, AccountResponse
+        from routers.transactions import TransactionResponse
+        self.assertNotIn("is_taxable", AccountCreate.model_fields)
+        self.assertNotIn("is_taxable", AccountResponse.model_fields)
+        self.assertNotIn("franking_pct", TransactionResponse.model_fields)
+        self.assertNotIn("franking_credit", TransactionResponse.model_fields)
+
+    def test_engine_state_has_single_realized_accumulator(self):
+        from services.portfolio_engine import PortfolioState, PortfolioSummary, RealizedFxEvent
+        self.assertIn("realized_gain", PortfolioState.__dataclass_fields__)
+        self.assertNotIn("realized_gain_short", PortfolioState.__dataclass_fields__)
+        self.assertNotIn("realized_gain_long", PortfolioState.__dataclass_fields__)
+        self.assertNotIn("kind", RealizedFxEvent.__dataclass_fields__)
+        self.assertNotIn("total_realized_gain_short", PortfolioSummary.__dataclass_fields__)
+        self.assertNotIn("total_realized_gain_long", PortfolioSummary.__dataclass_fields__)
 
 
 class SummaryResponseCashTests(unittest.TestCase):

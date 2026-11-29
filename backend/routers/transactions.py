@@ -55,8 +55,6 @@ class TransactionResponse(BaseModel):
     net_amount_eur: Optional[float] = None
     price_per_unit_eur: Optional[float] = None
     ex_date: Optional[datetime] = None
-    franking_pct: Optional[float] = None
-    franking_credit: Optional[float] = None
     transacted_at: datetime
     source: str
     notes: Optional[str]
@@ -129,8 +127,6 @@ async def list_transactions(
             net_amount_eur=float(txn.net_amount_eur) if txn.net_amount_eur else None,
             price_per_unit_eur=float(txn.price_per_unit_eur) if txn.price_per_unit_eur else None,
             ex_date=txn.ex_date,
-            franking_pct=float(txn.franking_pct) if txn.franking_pct else None,
-            franking_credit=float(txn.franking_credit) if txn.franking_credit else None,
             transacted_at=txn.transacted_at,
             source=txn.source,
             notes=txn.notes,

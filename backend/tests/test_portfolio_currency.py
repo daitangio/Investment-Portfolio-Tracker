@@ -118,13 +118,13 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(eur.holdings[0].last_price, Decimal("24000.000000"))
         self.assertEqual(eur.holdings[0].total_cost_basis, Decimal("4500.0000000000"))
         self.assertEqual(eur.holdings[0].market_value, Decimal("14400.0000000000"))
-        self.assertEqual(eur.total_realized_gain_long, Decimal("3720.0000000000"))
+        self.assertEqual(eur.total_realized_gain, Decimal("3720.0000000000"))
 
         self.assertEqual(usd.holdings[0].last_price, Decimal("30000.000000"))
         # USD display: cost basis in USD directly (0.6 × 10000 = 6000), no EUR round-trip
         self.assertEqual(usd.holdings[0].total_cost_basis, Decimal("6000.0000000000"))
         self.assertEqual(usd.holdings[0].market_value, Decimal("18000.0000000000"))
-        self.assertEqual(usd.total_realized_gain_long, Decimal("4650.0000000000"))
+        self.assertEqual(usd.total_realized_gain, Decimal("4650.0000000000"))
 
     async def test_display_currency_toggle_preserves_unrealized_gain_sign_and_percent(self):
         asset = Asset(

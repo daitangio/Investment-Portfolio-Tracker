@@ -27,8 +27,6 @@ export interface PortfolioSummary {
   total_cost_basis: number;
   total_unrealized_gain: number;
   total_unrealized_gain_pct: number;
-  total_realized_gain_short: number;
-  total_realized_gain_long: number;
   total_realized_gain: number;
   total_income: number;
   total_pnl: number;
@@ -41,8 +39,6 @@ export interface PortfolioSummary {
   period_start?: string | null;
   period_end?: string | null;
   period_market_value_change?: number | null;
-  period_realized_gain_short?: number | null;
-  period_realized_gain_long?: number | null;
   period_realized_gain?: number | null;
   period_income?: number | null;
   period_pnl?: number | null;
@@ -110,8 +106,6 @@ export interface HoldingTransaction {
   net_amount_eur: number | null;
   price_per_unit_eur: number | null;
   ex_date: string | null;
-  franking_pct: number | null;
-  franking_credit: number | null;
   transacted_at: string;
   source: string;
   notes: string | null;
