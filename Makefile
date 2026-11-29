@@ -134,6 +134,9 @@ push: ## Commit all changes and push - usage: make push MSG="your message"
 psql: ## Access to database
 	@docker compose exec -ti postgres psql -U invest investment_platform
 
+database_upgrade: ## Upgrade database with alembic
+	cd backend ; PYTHONPATH=. ../.venv/bin/alembic upgrade head
+
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' Makefile
 

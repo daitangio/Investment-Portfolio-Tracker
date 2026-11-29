@@ -1,10 +1,28 @@
 """Asset lookup shared by CSV import, manual entry and broker sync."""
+import re
 from typing import Any, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.models import Asset
+
+# Italian Treasury bond markers in Intesa Sanpaolo descriptions:
+# "BTP ...", "BTP ITALIA ...", compact "BTPVAL 27OT31", "BOT ...",
+# "CCT .../CCTeu ...", "CTZ ...". Anchored at the start and followed by
+# whitespace/end so a corporate bond never matches.
+# NOTE: alembic migration 20261129_01 imports is_government_bond_name from
+# this module to backfill assets.is_government_bond — do not rename/move it
+# without updating that migration.
+GOV_BOND_NAME_RE = re.compile(r"^(BTP(VAL|IT|PLU|GREEN|FUT)?|BOT|CCTeu|CCT|CTZ)(\s|$)", re.IGNORECASE)
+
+
+def is_government_bond_name(description: Optional[str]) -> bool:
+    """True when a bond description names an Italian government bond
+    (drives the 12.5% imposta sostitutiva instead of 26%)."""
+    if not description:
+        return False
+    return bool(GOV_BOND_NAME_RE.match(description.strip()))
 
 
 async def get_or_create_asset(
@@ -49,10 +67,13 @@ async def get_or_create_asset_by_isin(
     asset_class: str,
     currency: str = "EUR",
     exchange: Optional[str] = None,
+    is_government_bond: Optional[bool] = None,
 ) -> Asset:
     """
     Instruments imported from Intesa Sanpaolo are identified by ISIN: the ISIN
     becomes the symbol (it fits String(20)) and is also stored in Asset.isin.
+    When is_government_bond is given for a BOND, the flag is set on the asset
+    (a fresh import is authoritative for the gov-bond classification too).
     """
     isin = isin.upper().strip()
     query = (
@@ -61,6 +82,7 @@ async def get_or_create_asset_by_isin(
         .order_by(Asset.created_at)
     )
     asset = (await db.execute(query.limit(1))).scalar_one_or_none()
+    gov_flag = is_government_bond if (asset_class or "").upper() == "BOND" else None
     if asset is None:
         asset = Asset(
             symbol=isin,
@@ -69,6 +91,7 @@ async def get_or_create_asset_by_isin(
             currency=currency.upper(),
             isin=isin,
             exchange=exchange,
+            is_government_bond=bool(gov_flag) if gov_flag is not None else False,
         )
         db.add(asset)
         await db.flush()
@@ -80,4 +103,6 @@ async def get_or_create_asset_by_isin(
             asset.asset_class = asset_class
         if exchange and asset.exchange != exchange:
             asset.exchange = exchange
+        if gov_flag is not None and asset.is_government_bond != gov_flag:
+            asset.is_government_bond = gov_flag
     return asset

@@ -328,6 +328,58 @@ class ConfirmTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(assets[0].asset_class, "EQUITY")
         self.assertEqual(assets[0].exchange, "MTA")
 
+    async def test_confirm_btp_trade_sets_government_bond_flag(self):
+        from shared.models import Account, Asset
+
+        import services.isp_trade_import as mod
+        from services.isp_trade_import import IspTradePreviewItem
+
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        trades = parse_pdf(BTP_PDF.read_bytes())
+        self.assertEqual(len(trades), 1)
+        t = trades[0]
+        self.assertEqual(t.asset_class, "BOND")
+        item = IspTradePreviewItem(
+            import_hash="h-btp", ordine=t.ordine, isin=t.isin, description=t.description,
+            transaction_type=t.transaction_type, asset_class=t.asset_class,
+            quantity=t.quantity, price_per_unit=t.price_per_unit, fees=t.fees,
+            net_amount=t.net_amount, executed_at=t.executed_at, settled_at=t.settled_at,
+            fx_rate_to_eur=Decimal("1.0"), net_amount_eur=t.net_amount,
+            price_per_unit_eur=t.price_per_unit,
+        )
+        db = _FakeDb([[account], [], []])
+        result = await mod.confirm_trades(db, "u1", "acct-1", [item], {"h-btp"})
+        self.assertEqual(result, {"saved": 1, "skipped_duplicates": 0})
+        assets = [o for o in db.added if isinstance(o, Asset)]
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0].asset_class, "BOND")
+        self.assertTrue(assets[0].is_government_bond)
+
+    async def test_confirm_etf_trade_leaves_flag_false(self):
+        from shared.models import Account, Asset
+
+        import services.isp_trade_import as mod
+
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        trades = parse_pdf(ETF_PDF.read_bytes())
+        from services.isp_trade_import import IspTradePreviewItem
+        items = [
+            IspTradePreviewItem(
+                import_hash="h1", ordine=t.ordine, isin=t.isin, description=t.description,
+                transaction_type=t.transaction_type, asset_class=t.asset_class,
+                quantity=t.quantity, price_per_unit=t.price_per_unit, fees=t.fees,
+                net_amount=t.net_amount, executed_at=t.executed_at, settled_at=t.settled_at,
+                fx_rate_to_eur=Decimal("1.0"), net_amount_eur=Decimal("997.50"),
+                price_per_unit_eur=Decimal("39.64"),
+            )
+            for t in trades
+        ]
+        db = _FakeDb([[account], [], []])
+        await mod.confirm_trades(db, "u1", "acct-1", items, {"h1"})
+        assets = [o for o in db.added if isinstance(o, Asset)]
+        self.assertEqual(len(assets), 1)
+        self.assertFalse(assets[0].is_government_bond)
+
 
 class _FakeUpload:
     def __init__(self, content: bytes, filename: str):

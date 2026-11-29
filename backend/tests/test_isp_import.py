@@ -297,6 +297,35 @@ class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prices[0].price, Decimal("41.49"))
         self.assertEqual(prices[0].currency, "EUR")
 
+    async def test_confirm_snapshot_sets_government_bond_flag_on_btp(self):
+        import services.isp_portfolio_import as mod
+        from shared.models import Account, Asset
+
+        as_of = datetime(2026, 11, 26, tzinfo=timezone.utc)
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        holdings = [
+            mod.IspPreviewHolding(import_hash="h-btp", isin="IT0005622128", description="BTP TF 2,70% 15OT27",
+                                  asset_class="BOND", quantity=Decimal("10000"), price_per_unit=Decimal("1.01039081"),
+                                  market_price_per_unit=Decimal("0.9955"), market_value=Decimal("9955.00"),
+                                  fx_rate_to_eur=Decimal("1.0"), price_per_unit_eur=Decimal("1.010391"),
+                                  market_value_eur=Decimal("9955.00")),
+            mod.IspPreviewHolding(import_hash="h-etf", isin="IE00B1YZSC51", description="ISHARES CORE MSCI EU",
+                                  asset_class="ETF", quantity=Decimal("295"), price_per_unit=Decimal("39.274983"),
+                                  market_price_per_unit=Decimal("41.49"), market_value=Decimal("12239.55"),
+                                  fx_rate_to_eur=Decimal("1.0"), price_per_unit_eur=Decimal("39.274983"),
+                                  market_value_eur=Decimal("12239.55")),
+        ]
+        preview = mod.IspPreview(holdings=holdings, cash_eur=Decimal("0"), cash_hash="cash-hash",
+                                 fx_rate_to_eur=Decimal("1.0"),
+                                 deposit_account=None, grand_total_eur=None, total_rows=2)
+        # execute order: Account, existing hashes, [no delete], per holding: Asset lookup, Price check
+        db = _FakeDb([[account], [], [], [], [], []])
+        result = await mod.confirm_snapshot(db, "u1", "acct-1", preview, as_of, {"h-btp", "h-etf"})
+        self.assertEqual(result["saved"], 2)
+        assets = {o.isin: o for o in db.added if isinstance(o, Asset)}
+        self.assertTrue(assets["IT0005622128"].is_government_bond)
+        self.assertFalse(assets["IE00B1YZSC51"].is_government_bond)
+
 
 class _FakeUpload:
     def __init__(self, content: bytes, filename: str):

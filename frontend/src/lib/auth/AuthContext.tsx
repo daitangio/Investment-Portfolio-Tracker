@@ -16,6 +16,7 @@ interface User {
   email: string;
   full_name: string | null;
   preferred_currency: string;
+  tax_country?: string | null;
 }
 
 interface AuthContextType {

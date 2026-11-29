@@ -30,7 +30,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.assets import get_or_create_asset_by_isin
+from shared.assets import get_or_create_asset_by_isin, is_government_bond_name
 from shared.models import Account, Transaction
 from services.fx_service import FXService
 from services.isp_portfolio_import import (
@@ -415,6 +415,7 @@ async def confirm_trades(
             asset_class=t.asset_class,
             currency="EUR",
             exchange=exchange_for_asset_class(t.asset_class),
+            is_government_bond=is_government_bond_name(t.description),
         )
         # ETFs/equities: resolve the ISIN to a Yahoo ticker once so live pricing works
         if market_data is not None and t.asset_class != "BOND" and not asset.polygon_ticker:

@@ -40,6 +40,7 @@ class UserResponse(BaseModel):
     preferred_currency: str
     timezone: str
     cost_basis_method: str
+    tax_country: str | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

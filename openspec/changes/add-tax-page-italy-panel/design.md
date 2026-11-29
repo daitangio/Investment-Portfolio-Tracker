@@ -52,7 +52,7 @@ The bank withholds at source under regime amministrato; the engine sums `tax_wit
 
 1. Alembic revision adds `assets.is_government_bond` (server default `false`) — additive, non-destructive; downgrade drops it.
 2. Deploy backend (new router + engine) and frontend (new page + sidebar entry) — purely additive, no breaking API changes.
-3. Backfill: re-run ISP imports (or a dry-run script listing which BOND assets match gov markers) to set flags on existing assets; flag defaults to false so nothing breaks before backfill.
+3. Backfill: the migration itself sets `is_government_bond` on pre-existing BOND assets using the same `is_government_bond_name()` heuristic as the importers; re-importing an ISP file also refreshes the flag. Before the migration, the column defaults to false so nothing breaks.
 4. Rollback: remove router/page; column drop is a separate explicit migration, never bundled.
 
 ## Open Questions

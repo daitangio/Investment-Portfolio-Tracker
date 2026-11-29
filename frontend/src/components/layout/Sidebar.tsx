@@ -17,6 +17,7 @@ const INVEST_NAV: NavItem[] = [
   { href: "/dashboard",              label: "Dashboard",   icon: LayoutDashboard, badge: null },
   { href: "/dashboard/transactions", label: "Investments", icon: ArrowLeftRight,  badge: null },
   { href: "/dashboard/import",       label: "Import",      icon: Upload,          badge: null },
+  { href: "/dashboard/tax",          label: "Tax",         icon: FileText,        badge: null },
   { href: "/dashboard/advisor",      label: "AI Advisor",  icon: Bot,             badge: "AI" },
 ];
 
