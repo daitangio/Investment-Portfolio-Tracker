@@ -1,10 +1,9 @@
-# Spec Delta
+# holdings-import Specification
 
 ## Purpose
-
 Lets users import portfolio holdings snapshots (current positions plus cash) exported by external institutions, starting with Intesa Sanpaolo's "patrimonio" Excel file, so those positions appear in the portfolio with correct cost basis and FX conversion.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Intesa Sanpaolo patrimoine file detection
 The system SHALL detect an Intesa Sanpaolo patrimoine.xlsx upload by its structure (repeated "Descrizione"/"ISIN"/"Quantità" header rows and a "Controvalore" column) and parse it without requiring a broker hint.
@@ -43,7 +42,7 @@ The system SHALL distinguish Italian government bonds (quantity = nominal EUR, p
 - **THEN** the stored price_per_unit is 39.274983
 
 ### Requirement: Asset creation keyed by ISIN
-The system SHALL create or reuse one Asset per ISIN with symbol = ISIN, isin = ISIN, name = Descrizione, currency = "EUR", asset_class = "BOND" for government bonds and "ETF" otherwise, and exchange set to the Italian/Euronext market.
+The system SHALL create or reuse one Asset per ISIN with symbol = ISIN, isin = ISIN, name = Descrizione, currency = "EUR", and the asset_class / exchange classified from the import (section-based classification and Borsa Italiana segment mapping are specified separately).
 
 #### Scenario: Re-import reuses assets
 - **WHEN** the same ISIN appears in two imports
@@ -63,12 +62,12 @@ The system SHALL, on confirm, delete all existing transactions with source = "IN
 - **WHEN** a snapshot is confirmed for an account that already has INTESA_SNAPSHOT rows
 - **THEN** the old snapshot rows are removed and only the new snapshot remains
 
-### Requirement: EUR to AUD enrichment
-The system SHALL enrich every imported row with fx_rate_to_aud (RBA FXREUR at the as-of date), net_amount_aud and price_per_unit_aud, via the existing FXService AUD pivot.
+### Requirement: FX enrichment to the EUR reporting base
+The system SHALL enrich every imported row with fx_rate_to_eur, net_amount_eur and price_per_unit_eur via the FXService EUR pivot (rate 1.0 for EUR-native rows).
 
 #### Scenario: FX fields populated
-- **WHEN** an imported TRANSFER_IN is persisted
-- **THEN** fx_rate_to_aud, net_amount_aud and price_per_unit_aud are non-null and consistent (net_amount × fx_rate_to_aud = net_amount_aud)
+- **WHEN** an imported EUR TRANSFER_IN is persisted
+- **THEN** fx_rate_to_eur is non-null (1.0 for EUR-native rows) and net_amount_eur = net_amount × fx_rate_to_eur
 
 ### Requirement: Preview and confirm endpoints
 The system SHALL expose POST /api/v1/isp-import/upload (parse + FX-enrich + preview, no persistence) and POST /api/v1/isp-import/confirm (validate account, replace old snapshot, persist selected rows) returning saved/skipped counts.
@@ -82,7 +81,7 @@ The system SHALL expose POST /api/v1/isp-import/upload (parse + FX-enrich + prev
 - **THEN** the first call saves the rows and the second skips them as duplicates
 
 ### Requirement: Frontend import panel
-The system SHALL provide a dedicated panel on the dashboard import page with a file picker, as-of date picker (default today), destination account selector, and a holdings preview table (ISIN, description, quantity, cost basis, market value, AUD value) with per-row selection and a confirm button.
+The system SHALL provide a dedicated panel on the dashboard import page with a file picker, as-of date picker (default today), destination account selector, and a holdings preview table (ISIN, description, quantity, cost basis, market value, EUR value) with per-row selection and a confirm button.
 
 #### Scenario: Panel flow
 - **WHEN** the user uploads a patrimonio file in the Intesa panel, picks a date and an account, and confirms
@@ -113,3 +112,50 @@ The system SHALL display a success message in the Intesa import panel immediatel
 #### Scenario: All-duplicate confirm still gives feedback
 - **WHEN** confirm returns saved = 0 with skipped_duplicates > 0
 - **THEN** the panel still shows the feedback message ("0 rows saved · N duplicates skipped") instead of staying silent
+
+### Requirement: Classify holdings by sheet section total
+The system SHALL classify each holding block by the "Totale ..." section-total row that closes it, using word-boundary matches (so "Obbligazioni" does not read as "Azioni"): "Azioni" → EQUITY, "ETF"/"ETC"/"ETN" → ETF, "Titoli di stato"/"Obbligazioni" → BOND. Bond %-of-nominal price normalization applies to BOND rows regardless of section; EQUITY and ETF rows keep per-unit prices.
+
+#### Scenario: Azioni section holdings become EQUITY
+- **WHEN** a patrimonio sheet contains a "Totale Azioni" section with ENEL (ISIN IT0003128367, quantity 1.000, fiscal price 6,245266 €, fiscal value 6.245,27) above the total
+- **THEN** the holding's asset_class is "EQUITY" with price_per_unit 6.245266 (per unit, not divided by 100)
+
+#### Scenario: Titoli di stato section stays BOND
+- **WHEN** a "Totale Titoli di stato" section holds a BTP row (quantity 10.000, fiscal price 101,039081, fiscal value 10.103,91)
+- **THEN** the holding's asset_class is "BOND" with price_per_unit 1.01039081
+
+#### Scenario: ETF and ETC/ETN sections stay ETF
+- **WHEN** "Totale ETF" and "Totale ETC/ETN" sections hold fund/ETC rows (e.g. IE00B1YZSC51, IE00B579F325)
+- **THEN** those holdings keep asset_class "ETF" with per-unit prices
+
+### Requirement: Fall back to per-row heuristics without a recognized section
+The system SHALL classify a holding whose section total matches none of the known patterns (or that has no section total) by the per-row heuristic: fiscal-value bond check, then bond description prefix, otherwise ETF.
+
+#### Scenario: Unrecognized section falls back to the row heuristic
+- **WHEN** a holding appears under a section total that matches none of the known patterns
+- **THEN** its class is decided by the fiscal-value bond check and bond description prefix, defaulting to ETF as before
+
+### Requirement: Asset exchange set from the classified asset class
+The system SHALL store the Borsa Italiana market segment on each snapshot-created Asset as exchange: "MOT" for BOND, "ETFPLUS" for ETF, and "MTA" for EQUITY (and any other non-bond, non-ETF class).
+
+#### Scenario: Equity holding creates an MTA asset
+- **WHEN** a snapshot holding classified EQUITY (ISIN IT0003128367) is confirmed
+- **THEN** the Asset row has asset_class="EQUITY" and exchange="MTA"
+
+#### Scenario: Bond and ETF holdings keep their segments
+- **WHEN** BOND and ETF holdings are confirmed from the same snapshot
+- **THEN** their Asset rows have exchange "MOT" and "ETFPLUS" respectively
+
+### Requirement: Re-import corrects a stale asset classification
+The system SHALL, when an Asset for the ISIN already exists, update its asset_class and exchange to the freshly imported values when they differ (a holding previously imported as ETF/ETFPLUS becomes EQUITY/MTA on re-import); it SHALL NOT create a duplicate Asset, and SHALL NOT overwrite a non-null exchange with null.
+
+#### Scenario: Re-imported ENEL asset corrected in place
+- **WHEN** a snapshot with ENEL (IT0003128367) classified EQUITY/MTA is confirmed for an account whose Asset IT0003128367 still has asset_class="ETF", exchange="ETFPLUS"
+- **THEN** the existing Asset row is updated to asset_class="EQUITY", exchange="MTA" and no new Asset row is created
+
+### Requirement: Confirm endpoint returns the import counts
+The system SHALL respond to POST /api/v1/isp-import/confirm with a JSON body containing saved, skipped_duplicates and deleted_stale counts (HTTP 200); it SHALL NOT return an empty body (which FastAPI rejects with a 500 ResponseValidationError).
+
+#### Scenario: Successful confirm returns counts
+- **WHEN** a confirm request with one approved holding is posted for an existing account
+- **THEN** the response is HTTP 200 with {"saved": 1, "skipped_duplicates": 0, "deleted_stale": 0}
