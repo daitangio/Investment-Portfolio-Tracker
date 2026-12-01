@@ -18,7 +18,7 @@ const SUGGESTED_PROMPTS = [
   "What's my biggest concentration risk?",
   "Which positions have the best and worst unrealised P&L?",
   "What's my exposure to crypto vs equities?",
-  "Find tax-loss harvesting opportunities (ATO rules)",
+  "Find tax-loss harvesting opportunities (Italian tax rules)",
   "How diversified is my portfolio across sectors?",
   "Which positions should I consider trimming?",
   "Summarise my overall portfolio health",
@@ -241,7 +241,7 @@ function MessageBubble({ message }: { message: Message }) {
         </div>
         <div className="flex items-center gap-2 mt-1 px-1">
           <span className="text-xs text-gray-600">
-            {message.timestamp.toLocaleTimeString("en-AU", { timeStyle: "short" })}
+            {message.timestamp.toLocaleTimeString("it-IT", { timeStyle: "short" })}
           </span>
           {!isUser && providerCfg && (
             <span className="text-[10px] text-gray-600">{providerCfg.label}</span>

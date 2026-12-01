@@ -361,7 +361,7 @@ function formatInCurrency(value: number | null | undefined, currency: string = "
     "USD": "en-US",
     "EUR": "it-IT",
   };
-  const locale = localeMap[currency] || "en-AU";
+  const locale = localeMap[currency] || "it-IT";
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: currency,

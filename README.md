@@ -12,13 +12,13 @@
 
 </div>
 
-InvestIQ helps you track investments across brokers and exchanges, convert mixed AUD/USD holdings correctly, review performance, estimate tax outcomes, and ask AI-assisted questions about your portfolio. It is built with Australian investors in mind, but works for global portfolios too.
+InvestIQ helps you track investments across brokers and exchanges, convert mixed EUR/USD/AUD holdings correctly, review performance, estimate tax outcomes, and ask AI-assisted questions about your portfolio. It is built with Italian investors in mind, but works for global portfolios too.
 
 ## Features
 
 - Import transactions from Betashares Direct, CommSec, Interactive Brokers, Kraken, Stake, CMC, MooMoo, and similar broker CSV exports.
 - Track equities, ETFs, and crypto across multiple accounts.
-- Toggle AUD/USD reporting with per-transaction FX handling.
+- Toggle EUR/USD/AUD display currency with per-transaction FX handling.
 - Review holdings, cost basis, unrealized P&L, dividends, staking income, and realized gains.
 - Review performance, allocation, risk, drawdowns, and benchmark comparison from the main dashboard.
 - Use AI analysis and a portfolio advisor with Gemini, Claude, OpenAI, Ollama, or LM Studio.

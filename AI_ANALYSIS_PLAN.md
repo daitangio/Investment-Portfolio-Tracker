@@ -151,7 +151,7 @@ sentiment scoring — no extra Docker dependency beyond what's already there.
 ### Phase 4.1 Session Restart Prompt
 
 ```
-We are building InvestIQ — an AUD-native investment intelligence platform (FastAPI backend,
+We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
 Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-3 and 4.2 are complete (indicators, news/macro, multi-agent, chart patterns).
@@ -288,7 +288,7 @@ similar = await find_similar_setups(db, current_embedding, user_id, limit=3)
 ### Phase 5.3 Session Restart Prompt
 
 ```
-We are building InvestIQ — an AUD-native investment intelligence platform (FastAPI backend,
+We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
 Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-4.2 and 5.1/5.2 are complete (full multi-agent pipeline + analysis history UI).
@@ -335,7 +335,7 @@ Accumulates via Phase 5.2 outcome tracking — realistically 3-6 months of activ
 ### Phase 6 Session Restart Prompt
 
 ```
-We are building InvestIQ — an AUD-native investment intelligence platform (FastAPI backend,
+We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
 Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-5 are complete. We have accumulated enough labeled analysis outcomes in the DB.

@@ -82,7 +82,7 @@ export default function TradingViewChart({ symbol, assetClass, exchange, interva
         autosize:           true,
         symbol:             tvSymbol,
         interval,
-        timezone:           "Australia/Sydney",
+        timezone:           "Europe/Rome",
         theme:              "dark",
         style:              "1",          // candlestick
         locale:             "en",

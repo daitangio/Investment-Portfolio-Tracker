@@ -35,7 +35,7 @@ async def seed():
             email="demo@investiq.io",
             password_hash=hash_password("demo1234"),
             full_name="Demo User",
-            preferred_currency="USD",
+            preferred_currency="EUR",
             cost_basis_method="FIFO",
         )
         db.add(user)

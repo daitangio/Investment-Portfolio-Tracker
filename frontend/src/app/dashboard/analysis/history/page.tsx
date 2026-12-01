@@ -244,7 +244,7 @@ function SignalChecksPanel() {
                 <tr key={item.id} className="border-b border-gray-800/60 hover:bg-gray-800/30">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-gray-100">{item.symbol}</div>
-                    <div className="text-xs text-gray-600">{item.interval} · {new Date(item.signalAt).toLocaleDateString("en-AU")}</div>
+                    <div className="text-xs text-gray-600">{item.interval} · {new Date(item.signalAt).toLocaleDateString("it-IT")}</div>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`font-semibold text-xs ${REC_COLOR[item.signal] ?? "text-gray-300"}`}>{item.signal}</span>
@@ -258,7 +258,7 @@ function SignalChecksPanel() {
                   </td>
                   <td className="px-4 py-3">
                     <div className={isDue ? "text-amber-400 text-xs" : "text-gray-500 text-xs"}>
-                      {due.toLocaleDateString("en-AU", { day: "2-digit", month: "short" })}
+                      {due.toLocaleDateString("it-IT", { day: "2-digit", month: "short" })}
                     </div>
                     <div className="text-[10px] text-gray-700">{item.evaluationDays}d window</div>
                   </td>
@@ -427,10 +427,10 @@ export default function AnalysisHistoryPage() {
                   </td>
                   <td className="px-4 py-3 hidden xl:table-cell">
                     <div className="text-xs text-gray-600">
-                      {new Date(item.created_at).toLocaleDateString("en-AU", { day: "2-digit", month: "short" })}
+                      {new Date(item.created_at).toLocaleDateString("it-IT", { day: "2-digit", month: "short" })}
                     </div>
                     <div className="text-[10px] text-gray-700">
-                      {new Date(item.created_at).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}
+                      {new Date(item.created_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right">

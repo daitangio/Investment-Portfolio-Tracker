@@ -514,7 +514,7 @@ async def analyze_asset(
             if pnl_p < -10:
                 lines.append("NOTE: This is a losing position — factor this into risk assessment and consider stop-loss proximity.")
             elif pnl_p > 50:
-                lines.append("NOTE: This position has significant unrealised gains — factor in potential profit-taking and CGT implications.")
+                lines.append("NOTE: This position has significant unrealised gains — factor in potential profit-taking and tax implications.")
             return "\n".join(lines)
         except Exception as exc:
             logger.debug("Could not fetch user position for %s: %s", sym, exc)

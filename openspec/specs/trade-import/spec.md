@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets users import individual trade confirmations (BUY/SELL with ISIN, quantity, price, fees, execution date) from institution PDF documents into the portfolio engine, so FIFO cost basis, realized P&L, and ATO CGT calculations include those trades. Starts with Intesa Sanpaolo "CONFERMA OPERAZIONI IN TITOLI" PDFs, integrated into the broker "Add Portfolio" flow on /dashboard/transactions.
+Lets users import individual trade confirmations (BUY/SELL with ISIN, quantity, price, fees, execution date) from institution PDF documents into the portfolio engine, so FIFO cost basis, realized P&L, and Italian capital-gains calculations include those trades. Starts with Intesa Sanpaolo "CONFERMA OPERAZIONI IN TITOLI" PDFs, integrated into the broker "Add Portfolio" flow on /dashboard/transactions.
 
 ## Requirements
 

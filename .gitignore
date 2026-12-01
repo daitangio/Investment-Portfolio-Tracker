@@ -23,6 +23,7 @@ env/
 .env.local
 .env.*.local
 *.env
+.env_backup
 
 # IDE
 .vscode/

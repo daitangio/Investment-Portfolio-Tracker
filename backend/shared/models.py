@@ -25,7 +25,7 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     password_hash: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     full_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    preferred_currency: Mapped[str] = mapped_column(String(3), default="USD")
+    preferred_currency: Mapped[str] = mapped_column(String(3), default="EUR")
     timezone: Mapped[str] = mapped_column(String(50), default="UTC")
     tax_country: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
     cost_basis_method: Mapped[str] = mapped_column(String(20), default="FIFO")

@@ -55,7 +55,7 @@ export function formatPercent(value: number, decimals = 2): string {
  * Generic number formatter.
  */
 export function formatNumber(value: number, decimals = 2): string {
-  return new Intl.NumberFormat("en-AU", {
+  return new Intl.NumberFormat("it-IT", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value);
@@ -64,10 +64,10 @@ export function formatNumber(value: number, decimals = 2): string {
 // ─── Dates ───────────────────────────────────────────────────────────────────
 
 /**
- * Australian short date: 14 Mar 2026  (DD Mon YYYY)
+ * Short date: 14 mar 2026  (DD Mon YYYY)
  */
 export function formatDate(date: string | Date): string {
-  return new Date(date).toLocaleDateString("en-AU", {
+  return new Date(date).toLocaleDateString("it-IT", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -75,10 +75,10 @@ export function formatDate(date: string | Date): string {
 }
 
 /**
- * Australian numeric date: 14/03/2026  (DD/MM/YYYY)
+ * Numeric date: 14/03/2026  (DD/MM/YYYY)
  */
 export function formatDateNumeric(date: string | Date): string {
-  return new Date(date).toLocaleDateString("en-AU");
+  return new Date(date).toLocaleDateString("it-IT");
 }
 
 /**

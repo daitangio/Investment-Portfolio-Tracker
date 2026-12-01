@@ -27,7 +27,7 @@ settings = get_settings()
 Provider = str  # "claude" | "openai" | "gemini" | "ollama" | "lmstudio" | "mistral"
 
 _SYSTEM_TEMPLATE = """You are an expert investment intelligence assistant for a personal fintech platform.
-You have deep knowledge of equities, crypto, ETFs, portfolio management, and Australian tax rules (CGT discount, FIFO/LIFO, ATO financial year July-June).
+You have deep knowledge of equities, crypto, ETFs, portfolio management, and Italian tax rules for regime amministrato (26% capital gains and dividends, 12.5% government bonds, minusvalenze with 4-year carry-forward).
 
 {portfolio_block}
 

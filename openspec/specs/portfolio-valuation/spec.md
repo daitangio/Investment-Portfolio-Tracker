@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how the portfolio engine values holdings and computes cost basis, market value, and unrealized P/L in the user's display currency, while keeping AUD as the ATO reporting base with historical FX rates.
+Defines how the portfolio engine values holdings and computes cost basis, market value, and unrealized P/L in the user's display currency, with the EUR reporting base and frozen historical FX rates.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ The system SHALL compute cost basis in the display currency directly from the lo
 - **WHEN** a holding of 3000 EUR nominal of IT0005735201 was bought at 100% (cost 3000 EUR, no fees) and the display currency is EUR
 - **THEN** the displayed total_cost_basis is exactly 3000.00 EUR, not 3000 × fx_hist / fx_current (e.g. 2907.60)
 
-#### Scenario: AUD display still uses historical FX for ATO compliance
+#### Scenario: AUD display still uses historical FX
 - **WHEN** the same EUR holding is displayed in AUD
 - **THEN** the cost basis in AUD uses the historical EUR→AUD rate at the acquisition date (e.g. 3000 × 1.65 = 4950 AUD), consistent with the frozen historical FX rate stored per transaction
 

@@ -16,7 +16,7 @@
 
 ## Project
 
-InvestIQ — self-hosted portfolio tracker for equities, ETFs, and crypto, built with Australian investors in mind (AUD reporting base, ATO tax rules). Monorepo: FastAPI backend, Next.js 15 frontend, Docker Compose + Postgres/Redis. `taic/` is a git submodule (devcontainer + agent tooling) — do not modify it and ignore it.
+InvestIQ — self-hosted portfolio tracker for equities, ETFs, bonds, and crypto, built with Italian investors in mind (EUR reporting base, Italy tax rules). Monorepo: FastAPI backend, Next.js 15 frontend, Docker Compose + Postgres/Redis. `taic/` is a git submodule (devcontainer + agent tooling) — do not modify it and ignore it.
 
 ## Commands
 
@@ -35,7 +35,6 @@ make install        # create repo-root .venv with backend deps + npm install fro
 
 make test           # backend tests: cd backend && ../.venv/bin/python -m pytest tests -q
 make type-check     # frontend: tsc --noEmit
-make repair-assets  # dry-run repair of ASX holdings stored as USD (APPLY=1 to commit)
 make push MSG="..." # git pull --rebase, add -A, commit, push (repo convention for committing)
 ```
 
@@ -54,16 +53,15 @@ Local ports: frontend 3000, backend 8010 (API docs at `http://localhost:8010/doc
 ### Backend (`backend/`)
 
 Layered: `routers/` (thin HTTP layer, wired in `main.py` under `/api/v1/*` — except `bank_import` which has no prefix) → `services/` (business logic) → `shared/` (`models.py`, `auth.py`, `cache.py`, `assets.py`). The primary `database.py` (async engine + `get_db` dependency that commits on success and rolls back on exception) is at backend root. **Note**: App startup runs `Base.metadata.create_all` via lifespan in `main.py` — disable or comment this in production to avoid conflicts with Alembic (`backend/alembic/`, async `env.py`) migrations.
-- `config.py`: pydantic-settings `Settings` from env vars; holds AU localization defaults (default currency AUD, tax year starts July 1, CGT discount rate — 0.50 individuals / 0.3333 SMSF).
+- `config.py`: pydantic-settings `Settings` from env vars; holds localization defaults (default currency EUR, default timezone Europe/Rome).
 - **Portfolio engine** (`services/portfolio_engine.py`) and **analytics engine** (`services/analytics_engine.py`) are pure computation with injected data — FIFO cost basis, per-transaction FX, realized/unrealized P&L, drawdowns, benchmark comparison.
-- **Currency**: everything converts through an AUD pivot. The `FXService` class in `services/fx_service.py` handles all currency conversion. It uses Yahoo Finance as primary FX source with RBA f11.1 XLS/fallback API as secondary. Key details:
-  - **RBA Series Dictionary** (`RBA_SERIES_ID`): maps major currencies (USD, EUR, GBP, JPY, CNY, CAD, HKD, SGD, NZD) to Reserve Bank of Australia series IDs for fallback FX rate fetching
+- **Currency**: everything converts through a EUR pivot. The `FXService` class in `services/fx_service.py` handles all currency conversion. It uses Yahoo Finance as primary FX source with ECB euro foreign-exchange reference rates as fallback. Key details:
   - **Stablecoin Normalization**: USDT, USDC, DAI, BUSD are automatically mapped to USD for FX conversion
-  - **Default Currency**: AUD (set in `config.py`) as the reporting base for Australian tax compliance
+  - **Default Currency**: EUR (set in `config.py`) as the internal reporting base; the display set is {EUR, USD, AUD}
   - **Per-Entity Currency Fields**: Asset, Transaction, Account, and User models each store their own currency (3-letter ISO codes)
-  - **AUD Pivot**: All conversions pass through AUD; `fx_rate_to_aud` is mandatory on transactions for ATO CGT calculations
+  - **EUR Pivot**: All conversions pass through EUR; `fx_rate_to_eur` freezes the historical EUR value on each transaction
   - **Provider Chain**: ASX symbols resolve via `.AX` suffix in `market_data_service.py` with fallback chain (Yahoo → CoinGecko → Polygon)
-- **Tax**: `services/ato_tax_engine.py` implements AU financial-year rules (CGT discount, franking credits); `TaxYearSettings` stores per-FY reconciliation adjustments between broker feeds and annual tax statements.
+- **Tax**: `services/italy_tax_engine.py` implements Italy regime-amministrato rules (calendar year, FIFO-replayed gains at 26% — 12.5% for government bonds, dividends 26%, minusvalenze with 4-year carry-forward), served at `/api/v1/tax/it/*` by `routers/tax.py`.
 - **AI**: `services/agents/` — a multi-agent pipeline (technical / fundamental / news specialists + synthesis). `_base.py` provides the provider abstraction (claude / openai / gemini / ollama / lmstudio), pydantic output models, and cheap-LLM auto-selection.
 - **Workers**: Celery (`workers/celery_app.py`) with tasks in `workers/tasks/` across queues `high_priority` / `default` / `low_priority`; Redis is the broker.
 
@@ -72,12 +70,12 @@ Layered: `routers/` (thin HTTP layer, wired in `main.py` under `/api/v1/*` — e
 Next.js 15 App Router, TypeScript, Tailwind, TanStack Query, Recharts.
 
 - `app/dashboard/` has nested routes for: advisor, analysis, import, markets, tax, transactions, watchlist. The main dashboard view (`page.tsx`) displays analytics and portfolio overview.
-- **Auth**: JWT stored in localStorage (`access_token`), injected by the axios interceptor in `lib/api/client.ts`; 401/403 redirects to `/login`. Display currency persists as `display_currency` in localStorage (`lib/context/CurrencyContext.tsx`, defaults AUD) — **currently limited to "AUD" | "USD" types**.
+- **Auth**: JWT stored in localStorage (`access_token`), injected by the axios interceptor in `lib/api/client.ts`; 401/403 redirects to `/login`. Display currency persists as `display_currency` in localStorage (`lib/context/CurrencyContext.tsx`, defaults EUR) — the type is `"EUR" | "USD" | "AUD"`.
 - Data fetching lives in TanStack Query hooks in `lib/hooks/` (one per domain, e.g. `usePortfolio.ts`, `useAnalytics.ts`).
 
 ## Workflow conventions
 
-- **OpenSpec spec-driven workflow**: proposals, deltas, and tasks live in `openspec/`; use the `openspec-*` skills (propose → apply → archive) for changes. `openspec/specs/` is currently empty and `add-eur-currency-support` is the active change (removing binary AUD/USD assumptions). `.claude/skills/` and `.vibe/skills/` mirror each other for cross-harness compatibility.
+- **OpenSpec spec-driven workflow**: proposals, deltas, and tasks live in `openspec/`; use the `openspec-*` skills (propose → apply → archive) for changes. `openspec/specs/` holds the current capabilities (ai-advisor, bond-market-data, currency, dashboard-allocation, etf-market-data, holdings-import, portfolio-valuation, trade-import). `.claude/skills/` and `.vibe/skills/` mirror each other for cross-harness compatibility.
 - **From `AGENTS.md`** (repo-wide agent contract):
   - Keep the project compact — "less is more"; prefer editing over rewriting; read files before changing them.
   - Ignore the `var/` folder everywhere.

@@ -358,7 +358,7 @@ export default function AnalysisPage() {
                         ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                         : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                     )}>
-                      {signalResult.status === "EVALUATED" ? "Checked" : `Will check ${new Date(signalResult.dueAt).toLocaleDateString("en-AU")}`}
+                      {signalResult.status === "EVALUATED" ? "Checked" : `Will check ${new Date(signalResult.dueAt).toLocaleDateString("it-IT")}`}
                     </span>
                   )}
                 </div>

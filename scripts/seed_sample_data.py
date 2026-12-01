@@ -39,7 +39,7 @@ def main():
     print(f"1. Creating user {EMAIL}...")
     resp = api("POST", "/auth/register", {
         "email": EMAIL, "password": PASSWORD, "full_name": FULL_NAME,
-        "preferred_currency": "AUD",
+        "preferred_currency": "EUR",
     })
     if resp and "access_token" in resp:
         token = resp["access_token"]

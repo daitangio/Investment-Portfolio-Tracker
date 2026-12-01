@@ -42,7 +42,7 @@ const csvCell = (value: unknown) => {
 const csvNumber = (value: number | null | undefined, decimals = 2) =>
   value == null
     ? ""
-    : new Intl.NumberFormat("en-AU", {
+    : new Intl.NumberFormat("it-IT", {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
       }).format(value);
@@ -109,10 +109,10 @@ export default function DashboardPage() {
   const periodReturn = portfolio?.period_pnl_pct ?? 0;
   const periodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label ?? period;
   const effectiveStartLabel = portfolio?.period_start
-    ? new Date(portfolio.period_start).toLocaleDateString("en-AU")
+    ? new Date(portfolio.period_start).toLocaleDateString("it-IT")
     : null;
   const effectivePeriodLabel = customRange
-    ? `${new Date(customRange.start).toLocaleDateString("en-AU")} – ${new Date(customRange.end).toLocaleDateString("en-AU")}`
+    ? `${new Date(customRange.start).toLocaleDateString("it-IT")} – ${new Date(customRange.end).toLocaleDateString("it-IT")}`
     : effectiveStartLabel
     ? `${periodLabel} from ${effectiveStartLabel}`
     : periodLabel;

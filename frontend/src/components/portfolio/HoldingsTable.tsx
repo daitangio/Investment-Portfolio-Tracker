@@ -79,7 +79,7 @@ const COLUMNS: {
 ];
 
 const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-AU", {
+  new Date(iso).toLocaleDateString("it-IT", {
     day: "numeric",
     month: "short",
     year: "numeric",

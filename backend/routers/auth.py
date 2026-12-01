@@ -17,7 +17,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     full_name: str | None = None
-    preferred_currency: str = "USD"
+    preferred_currency: str = "EUR"
     timezone: str = "UTC"
 
 
