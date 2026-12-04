@@ -47,4 +47,7 @@ Per es per al 4 dicembre 2026 calcola
 
 20.000 (nominale) × 1,00275 (coefficiente MEF del giorno) × 100,78 / 100 = 20.211,4 €
 
-e i 55,43 € in più sono la rivalutazione del capitale maturata dal 22 novembre 2026
+e i 55,43 € in più sono la rivalutazione del capitale maturata dal 22 novembre 2026 (vedi https://www.dt.mef.gov.it/export/sites/sitodt/modules/documenti_it/debito_pubblico/coefficienti_indicizzazione/btp_italia_20281122/Coefficienti-di-indicizzazione-BTP-Italia-dicembre-2026-22.11.2028.pdf)
+
+[Per una spiegazione più completa fare riferimento a questo documento](btp-italia-drift-controvalore.md).
+

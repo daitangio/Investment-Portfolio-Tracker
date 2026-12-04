@@ -46,7 +46,14 @@ I 55,43 € in più sono quindi la **rivalutazione del capitale già maturata da
 
 ## Dove verificare
 
-- **MEF, "Coefficienti di indicizzazione BTP Italia 22.11.2028"**: file mensile con il coefficiente di ogni giorno del semestre in corso.
-- **Banca d'Italia, "Interessi BTP indicizzati"**: importi di cedole e rivalutazioni pagate, per taglio da 1.000 €.
+- [MEF, "Coefficienti di indicizzazione BTP Italia 22.11.2028"](https://www.dt.mef.gov.it/it/debito_pubblico/dati_statistici/coefficienti_di_indicizzazione_btp_italia/coefficenti_indicizzazione_btp_italia_22_11_2028/index.html): file mensile con il coefficiente di ogni giorno del semestre in corso.
+- [Banca d'Italia, "Interessi BTP indicizzati"](https://www.bancaditalia.it/compiti/operazioni-mef/btp-indicizzati/index.html): importi di cedole e rivalutazioni pagate, per taglio da 1.000 €.
+
+## Fonti
+
+- [AprireConto, "BTP Italia 2028: cedola di novembre e prossima a maggio"](https://www.aprireconto.it/btp-italia-2028-cedola-novembre/): cedola del 3,5992% pagata il 23 novembre 2026, coefficiente 1,02777 del semestre precedente, date del semestre in corso.
+- [Trend Online, "Btp Italia 2028, cedola di novembre: quanto paga"](https://www.trend-online.com/2026/10/22/btp-italia-22-novembre/): numeri indice FOI del 22 maggio 2026 (101,30645) e del 22 novembre 2026 (104,12).
+- [Circolo Investitori, "BTP Italia cedola dicembre 2026 e BTP€i: le differenze"](https://www.circoloinvestitori.it/btp-italia-cedola-dicembre-2026/): differenza tra BTP Italia (rivalutazione pagata ogni semestre) e BTP€i (accumulata nel capitale fino a scadenza).
+- [Rivaluta, scheda ISIN IT0005517187](https://www.rivaluta.it/investimenti/isin-it0005517187/): identificazione del titolo (BTP Italia 1,60% 22.11.2022–22.11.2028) e caratteristiche generali.
 
 > Nota: il BTP€i funziona in modo opposto: accumula l'inflazione nel capitale (coefficiente sempre crescente fino a scadenza) e la paga tutta alla fine, con cedole calcolate sul capitale rivalutato.

@@ -64,7 +64,7 @@ logs: ## Tail live logs from all containers
 	$(COMPOSE) logs -f
 
 logs-backend: ## Tail backend logs
-	$(COMPOSE) logs -f backend
+	$(COMPOSE) logs -f backend celery-worker
 
 logs-frontend: ## Tail frontend logs
 	$(COMPOSE) logs -f frontend
@@ -123,9 +123,10 @@ push: ## Commit all changes and push - usage: make push MSG="your message"
 		echo "Usage: make push MSG=\"your commit message\""; \
 		exit 1; \
 	fi
-	git -C "$(SITE_DIR)" pull --rebase
 	git -C "$(SITE_DIR)" add -A
 	git -C "$(SITE_DIR)" commit -m "$(MSG)" || echo "Nothing new to commit."
+	# GG: Pull before pushing not before commit!
+	git -C "$(SITE_DIR)" pull --rebase
 	git -C "$(SITE_DIR)" push
 
 psql: ## Access to database

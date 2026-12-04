@@ -1,6 +1,8 @@
 """Celery application for background task processing."""
+
 from celery import Celery
 from config import get_settings
+from celery.schedules import crontab
 
 settings = get_settings()
 
@@ -20,7 +22,7 @@ celery_app.conf.update(
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
-    timezone="UTC",
+    timezone="Europe/Rome",
     enable_utc=True,
     task_track_started=True,
     task_routes={
@@ -32,14 +34,16 @@ celery_app.conf.update(
     beat_schedule={
         "fetch-equity-prices": {
             "task": "workers.tasks.market_data_tasks.fetch_equity_prices",
-            "schedule": 60.0,  # Every 60 seconds during market hours
+            # Borsa Italiana cash market: Mon–Fri 09:00–17:30 Europe/Rome
+            "schedule": crontab(minute="*/15", hour="9-17", day_of_week="mon-fri"),
             "options": {"queue": "default"},
         },
-        "fetch-crypto-prices": {
-            "task": "workers.tasks.market_data_tasks.fetch_crypto_prices",
-            "schedule": 30.0,  # Every 30 seconds (crypto 24/7)
-            "options": {"queue": "default"},
-        },
+        # Disabled Crypto
+        # "fetch-crypto-prices": {
+        #     "task": "workers.tasks.market_data_tasks.fetch_crypto_prices",
+        #     "schedule": 30.0,  # Every 30 seconds (crypto 24/7)
+        #     "options": {"queue": "default"},
+        # },
         "daily-portfolio-snapshot": {
             "task": "workers.tasks.portfolio_tasks.daily_snapshot",
             "schedule": 86400.0,  # Daily
