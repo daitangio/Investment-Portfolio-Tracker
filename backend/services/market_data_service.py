@@ -71,6 +71,14 @@ class MarketDataService:
         "IT0005442089": "IT0005442097",  # live MOT scheda quote 76.47
         "IT0005425753": "IT0005425761",  # live MOT scheda quote 95.14
 
+        # Extra BTP CUM from WeBank C/C
+
+        "IT0005648248":"IT0005648255",
+        "IT0005532715":"IT0005532723",
+        "IT0005565392":"IT0005565400",
+        "IT0005547390":"IT0005547408",
+        "IT0005672016":"IT0005672024",
+
     }
     _BORSA_BASE = "https://www.borsaitaliana.it"
     _BTPFACILE_BASE = "https://btpfacile.it"
