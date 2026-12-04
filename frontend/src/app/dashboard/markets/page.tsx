@@ -152,9 +152,11 @@ function SearchResultItem({
             ? "bg-orange-900/40 text-orange-400 border-orange-800"
             : result.asset_class === "ETF"
             ? "bg-purple-900/40 text-purple-400 border-purple-800"
+            : result.asset_class === "ETC"
+            ? "bg-amber-900/40 text-amber-400 border-amber-800"
             : "bg-blue-900/40 text-blue-400 border-blue-800"
         }`}>
-          {result.asset_class}
+          {result.asset_class === "ETC" ? "ETC/ETN" : result.asset_class}
         </span>
       </div>
       <button

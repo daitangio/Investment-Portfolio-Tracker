@@ -71,7 +71,7 @@ class Asset(Base):
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=gen_uuid)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    asset_class: Mapped[str] = mapped_column(String(30), nullable=False)  # EQUITY|CRYPTO|ETF|MUTUAL_FUND|BOND|CASH
+    asset_class: Mapped[str] = mapped_column(String(30), nullable=False)  # EQUITY|CRYPTO|ETF|ETC|MUTUAL_FUND|BOND|CASH
     exchange: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     isin: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)

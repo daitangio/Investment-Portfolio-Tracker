@@ -321,6 +321,17 @@ class BorsaEtfPlusTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(price, 81.39)
         self.assertFalse(any("finance.yahoo" in url for url in svc._http.calls))
 
+    async def test_etc_isin_priced_from_etfplus_like_etf(self):
+        # ETC (e.g. Invesco Physical Gold) uses the same ETFPlus scheda path:
+        # Borsa first, EUR per share, no ÷100 normalization, no Yahoo fallback
+        svc = MarketDataService.__new__(MarketDataService)
+        svc._bond_segment_cache = {}
+        svc._asx_symbols = set()
+        svc._http = FakeHttp({"https://www.borsaitaliana.it/borsa/etf/": FakeResp(200, BORSA_ETF_HTML)})
+        price = await svc._get_equity_price("IE00B4NDSA12", "EUR", asset_class="ETC", ticker="SGLD.MI")
+        self.assertAlmostEqual(price, 81.39)
+        self.assertFalse(any("finance.yahoo" in url for url in svc._http.calls))
+
     async def test_get_price_etf_isin_uses_etfplus(self):
         from unittest.mock import patch
         svc = MarketDataService.__new__(MarketDataService)

@@ -89,7 +89,8 @@ export default function DashboardPage() {
   const allocationByAssetClass = (portfolio?.holdings ?? []).reduce((acc: Record<string, number>, holding) => {
     const marketValue = holding.market_value ?? 0;
     if (!marketValue) return acc;
-    const key = holding.asset_class || "Other";
+    // display label for the pie/legend (stored class stays "ETC")
+    const key = holding.asset_class === "ETC" ? "ETC/ETN" : holding.asset_class || "Other";
     acc[key] = (acc[key] ?? 0) + marketValue;
     return acc;
   }, {});

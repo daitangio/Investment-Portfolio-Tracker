@@ -410,6 +410,26 @@ class DailyEtfPriceRefreshTests(unittest.IsolatedAsyncioTestCase):
         bond_rows = [p for p in session.added if p.asset_id == "asset-btp"]
         self.assertEqual(bond_rows[0].price_date, close_day)
 
+    async def test_refresh_includes_etc_assets_via_etfplus_close(self):
+        from workers.tasks.market_data_tasks import _refresh_bond_prices
+
+        etc = Asset(id="asset-gold", symbol="IE00B4NDSA12", name="INVESCO PHYSICAL GOLD",
+                    asset_class="ETC", currency="EUR")
+        etf = _etf_asset()
+        session = _FakeSession([etc, etf])
+
+        with patch("database.AsyncSessionLocal", return_value=session), \
+             patch.object(MarketDataService, "borsa_etf_official_close",
+                          AsyncMock(return_value=95.12)):
+            result = await _refresh_bond_prices()
+
+        self.assertEqual(result["added"], 2)  # ETC + ETF both refreshed
+        self.assertEqual(result["etfs"], 2)
+        etc_rows = [p for p in session.added if p.asset_id == "asset-gold"]
+        self.assertEqual(len(etc_rows), 1)
+        self.assertAlmostEqual(float(etc_rows[0].price), 95.12)
+        self.assertEqual(etc_rows[0].price_type, "CLOSE")
+
 
 class DailyRefreshSchedaNaGuardTests(unittest.IsolatedAsyncioTestCase):
     """Mid-session regression: a scheda quoting N.A. for the close appends no

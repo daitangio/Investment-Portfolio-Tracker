@@ -149,6 +149,7 @@ class SectionClassificationTests(unittest.TestCase):
     def test_exchange_mapping(self):
         self.assertEqual(exchange_for_asset_class("BOND"), "MOT")
         self.assertEqual(exchange_for_asset_class("ETF"), "ETFPLUS")
+        self.assertEqual(exchange_for_asset_class("ETC"), "ETFPLUS")
         self.assertEqual(exchange_for_asset_class("EQUITY"), "MTA")
 
     def test_azioni_section_classified_as_equity(self):
@@ -170,6 +171,34 @@ class SectionClassificationTests(unittest.TestCase):
         self.assertEqual(etf.price_per_unit, Decimal("39.274983"))
         self.assertEqual(len(self.snapshot.holdings), 4)
         self.assertEqual(self.snapshot.cash_eur, Decimal("3812.96"))
+
+
+class EtcClassificationTests(unittest.TestCase):
+    """Rows in the ETF/ETC/ETN section whose description matches the ETC/ETN
+    heuristic (e.g. INVESCO PHYSICAL GOLD) are classified ETC, not ETF."""
+
+    ROWS = [
+        HEADER,
+        ["INVESCO PHYSICAL GOLD", "IE00B4NDSA12", "12", "95,12 €", "101,40 €", "6,62 %", "11.18.02", "", "0,00", "1.141,44", "1.216,80"],
+        ["ISHARES CORE MSCI EU", "IE00B1YZSC51", "295", "39,274983 €", "41,49 €", "5,61 %", "11.18.02", "", "0,00", "11.586,12", "12.239,55"],
+        ["Totale ETF/ETC/ETN", "", "", "", "", "", "", "6,10%", "1.737,11", "", "13.456,35"],
+        ["Liquidità", "", "", "", "", "", "", "", "Saldo totale", "3.812,96 €"],
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.snapshot = parse_patrimonio(_make_patrimonio_bytes(cls.ROWS))
+
+    def test_etc_row_classified_as_etc_with_per_unit_price(self):
+        gold = next(h for h in self.snapshot.holdings if h.isin == "IE00B4NDSA12")
+        self.assertEqual(gold.asset_class, "ETC")
+        self.assertEqual(gold.price_per_unit, Decimal("95.12"))  # €/unit, not ÷100
+        self.assertEqual(exchange_for_asset_class(gold.asset_class), "ETFPLUS")
+
+    def test_plain_etf_row_in_same_section_stays_etf(self):
+        etf = next(h for h in self.snapshot.holdings if h.isin == "IE00B1YZSC51")
+        self.assertEqual(etf.asset_class, "ETF")
+        self.assertEqual(etf.price_per_unit, Decimal("39.274983"))
 
 
 class HashTests(unittest.TestCase):

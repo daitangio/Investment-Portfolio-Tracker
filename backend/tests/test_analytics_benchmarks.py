@@ -55,5 +55,42 @@ class AnalyticsBenchmarkTests(unittest.TestCase):
         self.assertLess(indexed.iloc[-1], 1026.0)
 
 
+class AllocationAssetClassTests(unittest.TestCase):
+    """by_asset_class keys come straight from holding.asset_class, so an ETC
+    holding (e.g. Invesco Physical Gold) gets its own slice, separate from ETF."""
+
+    def test_etc_holding_gets_own_slice(self):
+        from datetime import datetime, timezone
+        from decimal import Decimal
+
+        from services.portfolio_engine import HoldingSnapshot, PortfolioSummary
+
+        def holding(sym, cls, mv):
+            return HoldingSnapshot(
+                asset_id=sym, symbol=sym, name=sym, asset_class=cls,
+                quantity=Decimal("1"), average_cost_basis=Decimal("1"),
+                total_cost_basis=Decimal("1"), last_price=Decimal("1"),
+                market_value=Decimal(str(mv)), unrealized_gain=Decimal("0"),
+                unrealized_gain_pct=Decimal("0"),
+            )
+
+        summary = PortfolioSummary(
+            total_market_value=Decimal("100000"), total_cost_basis=Decimal("0"),
+            total_unrealized_gain=Decimal("0"), total_unrealized_gain_pct=Decimal("0"),
+            total_realized_gain=Decimal("0"), total_income=Decimal("0"),
+            total_pnl=Decimal("0"), total_pnl_pct=Decimal("0"),
+            dividend_income=Decimal("0"), staking_income=Decimal("0"),
+            holdings=[
+                holding("IE00B4NDSA12", "ETC", 10000),
+                holding("IE00B1YZSC51", "ETF", 60000),
+                holding("IT0003128367", "EQUITY", 30000),
+            ],
+            as_of=datetime.now(timezone.utc),
+        )
+
+        alloc = AnalyticsEngine._compute_allocation(None, summary)
+        self.assertEqual(alloc.by_asset_class, {"ETC": 10.0, "ETF": 60.0, "EQUITY": 30.0})
+
+
 if __name__ == "__main__":
     unittest.main()

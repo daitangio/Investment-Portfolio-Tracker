@@ -25,6 +25,21 @@ def is_government_bond_name(description: Optional[str]) -> bool:
     return bool(GOV_BOND_NAME_RE.match(description.strip()))
 
 
+# ETC/ETN markers in instrument descriptions: standalone "ETC"/"ETN" tokens
+# (word-boundary, so "ETF" never matches) or a physically-backed product name
+# such as "INVESCO PHYSICAL GOLD". Only consulted for instruments already known
+# to be ETF-family (ETF/ETC/ETN sheet section or ETFPlus venue).
+ETC_NAME_RE = re.compile(r"\b(ETC|ETN|PHYSICAL)\b", re.IGNORECASE)
+
+
+def is_etc_description(description: Optional[str]) -> bool:
+    """True when a description names an exchange-traded commodity/note
+    rather than a plain ETF (e.g. "INVESCO PHYSICAL GOLD", "... ETC ...")."""
+    if not description:
+        return False
+    return bool(ETC_NAME_RE.search(description))
+
+
 async def get_or_create_asset(
     db: AsyncSession,
     symbol: str,

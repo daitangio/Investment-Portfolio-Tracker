@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from services.isp_portfolio_import import exchange_for_asset_class
 from services.isp_trade_import import (
     SOURCE,
     confirm_trades,
@@ -184,6 +185,15 @@ class ParseVenueClassificationTests(unittest.TestCase):
         self.assertEqual(t.asset_class, "BOND")
         # bond price normalized from % of nominal
         self.assertEqual(t.price_per_unit, Decimal("0.09362"))
+
+    def test_etfp_etc_trade_classified_as_etc(self):
+        block = self.BLOCK.format(sede="IT ETFP ETF").replace(
+            "IT0003128367 ENEL", "IE00B4NDSA12 INVESCO PHYSICAL GOLD")
+        t = parse_trade_block(block)
+        self.assertEqual(t.asset_class, "ETC")
+        # per-unit price, not % of nominal
+        self.assertEqual(t.price_per_unit, Decimal("9.362"))
+        self.assertEqual(exchange_for_asset_class(t.asset_class), "ETFPLUS")
 
 
 class _FakeResult:

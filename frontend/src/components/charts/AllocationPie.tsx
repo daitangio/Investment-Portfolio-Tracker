@@ -25,7 +25,10 @@ const CustomTooltip = ({ active, payload }: any) => {
 };
 
 export function AllocationPie({ data, title = "Allocation" }: Props) {
-  const chartData = Object.entries(data ?? {}).map(([name, value]) => ({ name, value }));
+  // legend and pie ordered from largest to smallest slice
+  const chartData = Object.entries(data ?? {})
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
 
   return (
     <div className="card-glass p-6">

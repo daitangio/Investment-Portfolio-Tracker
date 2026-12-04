@@ -48,7 +48,7 @@ async def _refresh_bond_prices() -> dict:
     try:
         async with AsyncSessionLocal() as session:
             result = await session.execute(
-                select(Asset).where(Asset.asset_class.in_(("BOND", "ETF")), Asset.is_active == True)  # noqa: E712
+                select(Asset).where(Asset.asset_class.in_(("BOND", "ETF", "ETC")), Asset.is_active == True)  # noqa: E712
             )
             rows = result.scalars().all()
             added = 0

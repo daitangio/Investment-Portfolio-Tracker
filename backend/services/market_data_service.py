@@ -290,8 +290,8 @@ class MarketDataService:
         self, symbol: str, currency: str = "USD", asset_class: Optional[str] = None, ticker: Optional[str] = None
     ) -> Optional[float]:
         """Polygon → Yahoo Finance fallback. Currency hint for exchange resolution."""
-        # ETF ISINs: Borsa Italiana ETFPlus scheda page (ISIN-keyed, EUR per share)
-        if asset_class in ("ETF", None) and self._is_isin(symbol):
+        # ETF/ETC ISINs: Borsa Italiana ETFPlus scheda page (ISIN-keyed, EUR per share)
+        if asset_class in ("ETF", "ETC", None) and self._is_isin(symbol):
             price = await self._borsa_etf_spot(symbol)
             if price is not None:
                 return price

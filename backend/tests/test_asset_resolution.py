@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy.dialects import postgresql
 
-from shared.assets import get_or_create_asset, get_or_create_asset_by_isin
+from shared.assets import get_or_create_asset, get_or_create_asset_by_isin, is_etc_description
 from shared.models import Asset
 
 
@@ -116,6 +116,23 @@ class IsinAssetResolutionTests(unittest.IsolatedAsyncioTestCase):
         asset = await get_or_create_asset_by_isin(db, "IT0005622128", "BTP 15OT27", "BOND")
 
         self.assertEqual(asset.exchange, "MOT")
+
+
+class IsEtcDescriptionTests(unittest.TestCase):
+    def test_physical_commodity_matches(self):
+        self.assertTrue(is_etc_description("INVESCO PHYSICAL GOLD"))
+
+    def test_standalone_etc_token_matches(self):
+        self.assertTrue(is_etc_description("WisdomTree Physical Gold ETC"))
+        self.assertTrue(is_etc_description("Xtrackers II Gold ETN"))
+
+    def test_plain_etf_does_not_match(self):
+        self.assertFalse(is_etc_description("ISHARES CORE MSCI WORLD ETF"))
+        self.assertFalse(is_etc_description("IWDA"))
+
+    def test_empty_and_none_do_not_match(self):
+        self.assertFalse(is_etc_description(""))
+        self.assertFalse(is_etc_description(None))
 
 
 if __name__ == "__main__":

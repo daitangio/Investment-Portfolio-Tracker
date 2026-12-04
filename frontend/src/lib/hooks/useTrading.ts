@@ -5,7 +5,7 @@ import { api, apiSlow } from "@/lib/api/client";
 
 export type Provider = "claude" | "openai" | "gemini" | "ollama" | "lmstudio" | "mistral";
 export type Horizon = "trading" | "investing";
-export type AssetClass = "EQUITY" | "CRYPTO" | "ETF";
+export type AssetClass = "EQUITY" | "CRYPTO" | "ETF" | "ETC";
 
 export interface MarketAsset {
   symbol: string;

@@ -30,7 +30,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.assets import get_or_create_asset_by_isin, is_government_bond_name
+from shared.assets import get_or_create_asset_by_isin, is_etc_description, is_government_bond_name
 from shared.models import Account, Transaction
 from services.fx_service import FXService
 from services.isp_portfolio_import import (
@@ -278,6 +278,10 @@ def parse_trade_block(block: str) -> Optional[IspTrade]:
         asset_class = "BOND"
     else:
         asset_class = "ETF"
+    # ETC/ETN (e.g. INVESCO PHYSICAL GOLD) execute on ETFPlus like ETFs but are
+    # physically-backed commodities/notes — keep them in their own class.
+    if asset_class == "ETF" and is_etc_description(description):
+        asset_class = "ETC"
     is_bond = asset_class == "BOND"
 
     if is_bond:

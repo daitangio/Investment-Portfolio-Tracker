@@ -29,7 +29,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.assets import get_or_create_asset_by_isin, is_government_bond_name
+from shared.assets import get_or_create_asset_by_isin, is_etc_description, is_government_bond_name
 from shared.models import Account, Price, Transaction
 from services.fx_service import FXService
 
@@ -60,7 +60,7 @@ BOND_PREFIX_SEGMENTS = [
 def exchange_for_asset_class(asset_class: str) -> str:
     """Borsa Italiana market segment for an imported instrument:
     bonds trade on MOT, ETFs/ETCs on ETFPlus, equities (azioni) on MTA."""
-    return {"BOND": "MOT", "ETF": "ETFPLUS"}.get((asset_class or "").upper(), "MTA")
+    return {"BOND": "MOT", "ETF": "ETFPLUS", "ETC": "ETFPLUS"}.get((asset_class or "").upper(), "MTA")
 
 
 def _section_asset_class(section: Optional[str]) -> Optional[str]:
@@ -298,6 +298,11 @@ def _parse_holding_row(row: list, desc: str, isin: str, section: Optional[str] =
     if section_class == "BOND":
         is_bond = True
     asset_class = section_class or ("BOND" if is_bond else "ETF")
+    # ETC/ETN (e.g. INVESCO PHYSICAL GOLD) trade on ETFPlus like ETFs but are
+    # physically-backed commodities/notes — keep them in their own class so
+    # the allocation pie can show them separately.
+    if asset_class == "ETF" and is_etc_description(desc):
+        asset_class = "ETC"
 
     if is_bond:
         price_per_unit = (fiscal_quoted / 100) if fiscal_quoted is not None else None
