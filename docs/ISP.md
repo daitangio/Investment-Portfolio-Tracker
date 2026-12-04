@@ -11,7 +11,6 @@
 
 ## Funzionalità di importazione patrimonio (SPERIMENTALE)
 
-- Al momento richiede prima una importazione di almeno una transazione (step prcedente)
 - Andare su https://www.intesasanpaolo.com/ndce/webapp/asset-invest-v1/patrimonio e scaricare il patrimonio in formato excel
 
 ## Placement vs market ISIN (retail BTP dual-ISIN)
@@ -37,3 +36,15 @@ The app prices custodied placement ISINs through the `MarketDataService._BOND_IS
 
 Lo script di cui sopra funzionaicchia, nel senso che non mi pare trovare tutti gli isin di cui ho bisogno: ho risolton con una chattata su mistral.
 Al momento va fattra la manutenzione continua di questo elenco altrimenti il fallback usa l'ultima quotazione caricata dal pdf e sbaglia la valutazione
+
+## Discrepanze sul BTP Italia
+
+Domanda: Nel mio portafoglio, l'ISIN | BTPIT 22NV28 1,60CUM | IT0005517187 |
+quantità 20.000 con prezzo corrente a 100,78 ha un controvalore di 20211,43 anziché di 20156... perché?
+
+Perché Intesa calcola il rendimento dei BTP in modo piuttosto complesso, includendo anche una cosa che si chiama coefficiente MEF del giorno.
+Per es per al 4 dicembre 2026 calcola
+
+20.000 (nominale) × 1,00275 (coefficiente MEF del giorno) × 100,78 / 100 = 20.211,4 €
+
+e i 55,43 € in più sono la rivalutazione del capitale maturata dal 22 novembre 2026
