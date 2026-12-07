@@ -21,6 +21,7 @@ router = APIRouter()
 
 BENCHMARK_METADATA = {
     "SPY": {"key": "sp500", "label": "S&P 500"},
+    "BRK-B": {"key": "brk_b", "label": "Berkshire (BRK-B)"},
     "BTC": {"key": "btc", "label": "Crypto (BTC)"},
     "CASH5": {"key": "cash_5", "label": "Cash 5%"},
     "CASH_5": {"key": "cash_5", "label": "Cash 5%"},
@@ -234,7 +235,7 @@ async def get_portfolio_value_history(
     period: str = Query("1Y"),
     start_date: Optional[str] = Query(None, description="Custom start (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="Custom end (YYYY-MM-DD)"),
-    benchmarks: str = Query("SPY,BTC", description="Comma-separated benchmark tickers"),
+    benchmarks: str = Query("SPY,BRK-B", description="Comma-separated benchmark tickers"),
     currency: Optional[str] = Query(None, description="Display currency (AUD|USD|EUR)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

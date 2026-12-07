@@ -28,9 +28,16 @@ class TestMistralContentText(unittest.TestCase):
     def test_none(self):
         self.assertEqual(_mistral_content_text(None), "")
 
-    def test_only_thinking_blocks(self):
+    def test_only_thinking_blocks_falls_back_to_thinking_text(self):
         content = [{"type": "thinking", "thinking": [{"type": "text", "text": "hmm"}]}]
-        self.assertEqual(_mistral_content_text(content), "")
+        self.assertEqual(_mistral_content_text(content), "hmm")
+
+    def test_only_thinking_blocks_multiple_inner_texts(self):
+        content = [{"type": "thinking", "thinking": [
+            {"type": "text", "text": "part one"},
+            {"type": "text", "text": "part two"},
+        ]}]
+        self.assertEqual(_mistral_content_text(content), "part one part two")
 
     def test_mixed_unknown_block_types_ignored(self):
         content = [
@@ -127,6 +134,98 @@ class TestMistralRunnersContentHandling(unittest.IsolatedAsyncioTestCase):
             api_key="test-key-123456", max_tokens=100,
         )
         self.assertEqual(result, {"score": 75, "trend": "BULLISH"})
+
+    @staticmethod
+    def _mock_client(mock_client_cls, responses):
+        mock_client = AsyncMock()
+        if isinstance(responses, list):
+            mock_client.post.side_effect = responses
+        else:
+            mock_client.post.return_value = responses
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.__aexit__.return_value = None
+        mock_client_cls.return_value = mock_client
+        return mock_client
+
+    @staticmethod
+    def _resp(status_code, content, text=""):
+        r = MagicMock()
+        r.status_code = status_code
+        r.is_success = 200 <= status_code < 300
+        r.text = text
+        r.json.return_value = {"choices": [{"message": {"content": content}}]}
+        return r
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_thinking_only_returns_fallback_text(self, mock_client_cls):
+        """Regression: thinking-only content (no text block) must not yield EMPTY."""
+        from services.agents._base import _run_mistral_chat
+        mock_client = self._mock_client(mock_client_cls, self._resp(200, [
+            {"type": "thinking", "thinking": [{"type": "text", "text": "partial reasoning..."}]}
+        ]))
+
+        result = await _run_mistral_chat(
+            messages=[{"role": "user", "content": "hi"}],
+            system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+        )
+        self.assertEqual(result, "partial reasoning...")
+        self.assertNotEqual(result, "")
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_sends_thinking_disabled_and_retries_on_400_and_422(self, mock_client_cls):
+        """Models without reasoning support reject the extra 'thinking' field with
+        HTTP 400 or 422 extra_forbidden — the call must be retried without it."""
+        from services.agents._base import _run_mistral_chat
+        bodies = {
+            400: '{"message": "thinking is not supported for this model"}',
+            422: '{"object":"error","message":{"detail":[{"type":"extra_forbidden","loc":["body","thinking"],"msg":"Extra inputs are not permitted","input":{"type":"disabled"}}]}}}',
+        }
+        for status, body in bodies.items():
+            with self.subTest(status=status):
+                resp_err = self._resp(status, None, text=body)
+                resp_ok = self._resp(200, "the answer")
+                mock_client = self._mock_client(mock_client_cls, [resp_err, resp_ok])
+
+                result = await _run_mistral_chat(
+                    messages=[{"role": "user", "content": "hi"}],
+                    system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+                )
+                self.assertEqual(result, "the answer")
+                self.assertEqual(mock_client.post.call_count, 2)
+                first_payload = mock_client.post.call_args_list[0].kwargs["json"]
+                second_payload = mock_client.post.call_args_list[1].kwargs["json"]
+                self.assertEqual(first_payload.get("thinking"), {"type": "disabled"})
+                self.assertNotIn("thinking", second_payload)
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_thinking_disabled_on_success(self, mock_client_cls):
+        from services.agents._base import _run_mistral_chat
+        mock_client = self._mock_client(mock_client_cls, self._resp(200, "ok"))
+
+        await _run_mistral_chat(
+            messages=[{"role": "user", "content": "hi"}],
+            system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+        )
+        self.assertEqual(mock_client.post.call_count, 1)
+        payload = mock_client.post.call_args.kwargs["json"]
+        self.assertEqual(payload.get("thinking"), {"type": "disabled"})
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_model_sends_thinking_disabled_and_parses_json(self, mock_client_cls):
+        from services.agents._base import _run_mistral_model
+        mock_client = self._mock_client(mock_client_cls, self._resp(200, [
+            {"type": "thinking", "thinking": []},
+            {"type": "text", "text": '{"score": 80}'},
+        ]))
+
+        result = await _run_mistral_model(
+            system="sys", user_msg="analyze", model="ministral-8b-latest",
+            api_key="test-key-123456", max_tokens=100,
+        )
+        self.assertEqual(result, {"score": 80})
+        payload = mock_client.post.call_args.kwargs["json"]
+        self.assertEqual(payload.get("thinking"), {"type": "disabled"})
+        self.assertEqual(payload.get("response_format"), {"type": "json_object"})
 
 
 if __name__ == "__main__":

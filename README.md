@@ -125,7 +125,8 @@ You can use local models without a hosted API key.
 
 If this project saves you time, fuels your research, or helps you wrangle your portfolio, you can support it here:
 
-[☕💛 Buy me a coffee](https://www.buymeacoffee.com/miladtm94)
+Original Author [☕💛 Buy me a coffee](https://www.buymeacoffee.com/miladtm94)
+Author of Italian Version [☕💛 Buy me a coffee](https://www.buymeacoffee.com/daitangio)
 
 ## Disclaimer
 

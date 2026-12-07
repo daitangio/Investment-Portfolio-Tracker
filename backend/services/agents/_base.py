@@ -124,16 +124,34 @@ def _mistral_content_text(content) -> str:
     """Extract text from Mistral's message content.
 
     Newer Mistral models (with reasoning) return content as a list of blocks
-    like [{'type': 'thinking', ...}, {'type': 'text', 'text': '...'}].
-    Older models return a plain string. Handle both.
+    like [{'type': 'thinking', 'thinking': [{'type': 'text', 'text': '...'}]},
+    {'type': 'text', 'text': '...'}]. Older models return a plain string.
+
+    If the response has no text block at all (reasoning consumed the whole
+    token budget, so no final answer block was emitted), fall back to the
+    thinking blocks' text instead of returning an empty string.
     """
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return " ".join(
+        texts = [
             b.get("text", "") for b in content
             if isinstance(b, dict) and b.get("type") == "text"
-        )
+        ]
+        if texts:
+            return " ".join(texts)
+        parts = []
+        for b in content:
+            if isinstance(b, dict) and b.get("type") == "thinking":
+                inner = b.get("thinking", [])
+                if isinstance(inner, list):
+                    parts.extend(
+                        p.get("text", "") for p in inner
+                        if isinstance(p, dict) and p.get("type") == "text"
+                    )
+                elif isinstance(inner, str):
+                    parts.append(inner)
+        return " ".join(parts)
     return str(content) if content is not None else ""
 
 
@@ -202,6 +220,23 @@ async def _run_openai_model(
 
 # ─── Mistral AI (La Plateforme — OpenAI-compatible) ──────────────────────────
 
+async def _mistral_post(client: httpx.AsyncClient, api_key: str, payload: dict) -> httpx.Response:
+    """POST a chat-completions payload to Mistral.
+
+    Payloads carry "thinking": {"type": "disabled"} so reasoning models spend
+    the token budget on the answer, not on reasoning. Models that don't support
+    the parameter reject it as an extra field (HTTP 400 or 422 extra_forbidden)
+    — retry once without it.
+    """
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    url = "https://api.mistral.ai/v1/chat/completions"
+    resp = await client.post(url, headers=headers, json=payload)
+    if resp.status_code in (400, 422) and "thinking" in resp.text:
+        logger.debug("[Mistral] model rejected 'thinking' param (status=%d) — retrying without it", resp.status_code)
+        resp = await client.post(url, headers=headers, json={k: v for k, v in payload.items() if k != "thinking"})
+    return resp
+
+
 async def _run_mistral_model(
     system: str,
     user_msg: str,
@@ -213,6 +248,7 @@ async def _run_mistral_model(
     payload = {
         "model": model,
         "max_tokens": max_tokens,
+        "thinking": {"type": "disabled"},
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},
@@ -222,11 +258,7 @@ async def _run_mistral_model(
     if _debug():
         logger.info("[Mistral] model REQUEST payload=%s", json.dumps(payload, default=str)[:4000])
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json=payload,
-        )
+        resp = await _mistral_post(client, api_key, payload)
         if not resp.is_success:
             logger.error("[Mistral] model FAILED: status=%d body=%s", resp.status_code, resp.text[:500])
             raise RuntimeError(_mistral_error(resp))
@@ -460,15 +492,12 @@ async def _run_mistral_chat(
 ) -> str:
     """Multi-turn chat via Mistral's OpenAI-compatible chat completions endpoint."""
     msgs = [{"role": "system", "content": system}] + messages
+    payload = {"model": model, "max_tokens": max_tokens, "thinking": {"type": "disabled"}, "messages": msgs}
     if _debug():
         logger.info("[Mistral] chat REQUEST: model=%s max_tokens=%d payload=%s",
-                    model, max_tokens, json.dumps({"model": model, "max_tokens": max_tokens, "messages": msgs}, default=str)[:6000])
+                    model, max_tokens, json.dumps(payload, default=str)[:6000])
     async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(
-            "https://api.mistral.ai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={"model": model, "max_tokens": max_tokens, "messages": msgs},
-        )
+        resp = await _mistral_post(client, api_key, payload)
         if not resp.is_success:
             logger.error("[Mistral] chat FAILED: status=%d body=%s", resp.status_code, resp.text[:500])
             raise RuntimeError(_mistral_error(resp))

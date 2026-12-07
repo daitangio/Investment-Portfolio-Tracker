@@ -40,6 +40,7 @@ interface ValueHistoryResponse {
 
 const DEFAULT_BENCHMARKS: BenchmarkMeta[] = [
   { key: "sp500", symbol: "SPY", label: "S&P 500" },
+  { key: "brk_b", symbol: "BRK-B", label: "Berkshire (BRK-B)" },
   { key: "btc", symbol: "BTC", label: "Crypto (BTC)" },
   { key: "cash_5", symbol: "CASH5", label: "Cash 5%" },
 ];
@@ -48,6 +49,7 @@ const PORTFOLIO_COLOR = "#22c55e";
 
 const BENCHMARK_STYLES: Record<string, { color: string; dash?: string; width?: number }> = {
   sp500: { color: "#3b82f6", dash: "9 5", width: 2.25 },
+  brk_b: { color: "#ec4899", width: 2.25 },
   btc: { color: "#a16207", width: 3 },
   cash_5: { color: "#f8fafc", dash: "2 7", width: 2.25 },
 };
@@ -195,7 +197,8 @@ export function PortfolioValueChart({
   const [appliedCustom, setAppliedCustom] = useState<{ start: string; end: string } | null>(null);
   const [visibleBenchmarks, setVisibleBenchmarks] = useState<Record<string, boolean>>({
     sp500: true,
-    btc: true,
+    brk_b: true,
+    btc: false,
     cash_5: true,
   });
 
@@ -222,7 +225,7 @@ export function PortfolioValueChart({
   } else {
     queryParams.set("period", activePeriod);
   }
-  queryParams.set("benchmarks", "SPY,BTC,CASH5");
+  queryParams.set("benchmarks", "SPY,BRK-B,BTC,CASH5");
   if (currency && currency !== "EUR") {
     queryParams.set("currency", currency);
   }
