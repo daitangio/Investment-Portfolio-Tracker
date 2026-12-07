@@ -17,7 +17,7 @@ from services.market_data_service import MarketDataService
 from shared.models import Asset, Price
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = REPO_ROOT / "openspec/changes/add-btpfacile-btp-fallback/fixtures/btpfacile_IT0005622128.html"
+FIXTURE = REPO_ROOT / "openspec/changes/archive/2026-11-28-add-btpfacile-btp-fallback/fixtures/btpfacile_IT0005622128.html"
 # Live capture of https://btpfacile.it/it/btp/IT0005622128 (2026-11-24): quote
 # badge 99,58, "Ultimo aggiornamento prezzo" cell 24/11/2026 17:47:24.
 BTPFACILE_HTML = FIXTURE.read_text(encoding="utf-8") if FIXTURE.exists() else ""

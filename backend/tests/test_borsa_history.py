@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from services.market_data_service import MarketDataService
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = REPO_ROOT / "openspec/changes/add-borsa-italiana-btp-history/fixtures"
+FIXTURES = REPO_ROOT / "openspec/changes/archive/2026-11-28-add-borsa-italiana-btp-history/fixtures"
 SUMMARY_HTML = (FIXTURES / "grafici_summary_chart_page.html").read_text(encoding="utf-8")
 HISTORY_MAX = json.loads((FIXTURES / "grafici_history_MAX_IT0005622128.json").read_text(encoding="utf-8"))
 HISTORY_UNKNOWN = json.loads((FIXTURES / "grafici_history_unknown_isin.json").read_text(encoding="utf-8"))
