@@ -6,7 +6,9 @@ Parses one PDF at a time — each page carries one trade block delimited by an
 Transaction candidate tagged source="INTESA_TRADE".
 
 Field mapping (from docs/intesa-sample/sample-transactions/*.pdf):
-  Ordine number        -> import_hash dedup key
+  Ordine + execution    -> import_hash dedup key (partial executions of a
+                           bulk order share the ordine, so execution details
+                           distinguish them)
   Codice/ISIN          -> asset
   ACQUISTO / VENDITA   -> BUY / SELL
   Eseguito per         -> quantity (nominal EUR for bonds, units for ETFs)
@@ -57,6 +59,7 @@ FEE_LABELS = [
     "COMMISSIONI BANCA",
     "SPESE CONFERMA OPERAZIONI IN TITOLI",
     "COSTI DI ESECUZIONE",
+    "COSTI INTERMEDIARIO",
     "RATEO LORDO",
     "IMPOSTA SUL RATEO LORDO",
 ]
@@ -130,13 +133,11 @@ def looks_like_trade_confirmation(pages: list[str]) -> bool:
 
 
 def split_trade_blocks(pages: list[str]) -> list[str]:
-    """Split page text on 'Ordine :' — each chunk after the marker is one trade."""
-    blocks: list[str] = []
-    for page in pages:
-        parts = re.split(r"Ordine\s*:", page)
-        for part in parts[1:]:  # skip preamble before first Ordine
-            blocks.append(part)
-    return blocks
+    """Split the joined document text on 'Ordine :' — each chunk after the marker
+    is one trade. Pages are joined first: a block can start at the bottom of a
+    page and continue (PREZZO/TOTALE section) on the next."""
+    parts = re.split(r"Ordine\s*:", "\n".join(pages))
+    return parts[1:]  # skip preamble before first Ordine
 
 
 def parse_pdf(content: bytes) -> list[IspTrade]:
@@ -170,6 +171,35 @@ def _all_numbers(line: str) -> list[Decimal]:
         if v is not None:
             nums.append(v)
     return nums
+
+
+def _execution_hash(
+    ordine: str,
+    executed_at: Optional[datetime],
+    quantity: Decimal,
+    price_per_unit: Optional[Decimal],
+    net_amount: Decimal,
+) -> str:
+    """Per-execution dedup key: bulk orders confirm each partial execution in
+    its own block under one ordine number, so the ordine alone cannot
+    distinguish them. Fields come straight from the printed block, so
+    re-importing the same PDF reproduces the same hash."""
+    return hashlib.sha256(
+        "|".join([
+            "INTESA_TRADE",
+            ordine,
+            executed_at.isoformat() if executed_at else "",
+            str(quantity),
+            str(price_per_unit),
+            str(net_amount),
+        ]).encode()
+    ).hexdigest()
+
+
+def _legacy_import_hash(ordine: str) -> str:
+    """Pre-bulk-order hash (ordine only): trades already stored with it must
+    still be recognized as duplicates when their PDF is re-imported."""
+    return hashlib.sha256(f"INTESA_TRADE|{ordine}".encode()).hexdigest()
 
 
 def parse_trade_block(block: str) -> Optional[IspTrade]:
@@ -299,7 +329,7 @@ def parse_trade_block(block: str) -> Optional[IspTrade]:
     # GG: Eval if needed to keep all the fees in the database
     fees = fee_sum if txn_type == "BUY" else -fee_sum
 
-    import_hash = hashlib.sha256(f"INTESA_TRADE|{ordine}".encode()).hexdigest()
+    import_hash = _execution_hash(ordine, executed_at, quantity, price_per_unit, net_amount)
 
     return IspTrade(
         ordine=ordine,
@@ -347,7 +377,9 @@ async def preview_trades(
     duplicates = 0
     for t in trades:
         scoped = scoped_hash(account_id, t.import_hash) if account_id else t.import_hash
-        dup = scoped in existing or t.import_hash in existing
+        legacy = _legacy_import_hash(t.ordine)
+        legacy_scoped = scoped_hash(account_id, legacy) if account_id else legacy
+        dup = any(h in existing for h in (scoped, t.import_hash, legacy_scoped, legacy))
         duplicates += 1 if dup else 0
         rate = fx_cache.get(t.executed_at.date().isoformat()) if t.executed_at else None
         items.append(IspTradePreviewItem(
@@ -408,7 +440,12 @@ async def confirm_trades(
     for t in trades:
         if t.import_hash not in approved_hashes:
             continue
-        if t.import_hash in existing_set:
+        legacy = (
+            scoped_hash(account_id, _legacy_import_hash(t.ordine))
+            if account_id
+            else _legacy_import_hash(t.ordine)
+        )
+        if t.import_hash in existing_set or legacy in existing_set:
             skipped += 1
             continue
 
@@ -458,6 +495,9 @@ async def confirm_trades(
         )
         db.add(txn)
         await db.flush()
+        # track hashes inserted in this batch so a byte-identical repeated
+        # block is skipped below instead of violating the unique constraint
+        existing_set.add(t.import_hash)
         saved += 1
 
     await db.commit()

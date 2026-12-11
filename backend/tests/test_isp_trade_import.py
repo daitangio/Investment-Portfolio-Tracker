@@ -6,9 +6,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from services.isp_portfolio_import import exchange_for_asset_class
+from services.isp_portfolio_import import exchange_for_asset_class, scoped_hash
 from services.isp_trade_import import (
     SOURCE,
+    _legacy_import_hash,
     confirm_trades,
     extract_pdf_pages,
     looks_like_trade_confirmation,
@@ -196,6 +197,82 @@ class ParseVenueClassificationTests(unittest.TestCase):
         self.assertEqual(exchange_for_asset_class(t.asset_class), "ETFPLUS")
 
 
+class BulkOrderParsingTests(unittest.TestCase):
+    """Bulk orders ('operazioni massive') confirm each partial execution in its
+    own block under one ordine number; a block can also start on one page and
+    continue (PREZZO/TOTALE section) on the next."""
+
+    PAGE1 = (
+        " CONFERMA OPERAZIONI IN TITOLI\n"
+        " Ordine : del\n"
+        " INTE1200000000000001 07/12/2026 ESEGUITO \n"
+        " Codice e descrizione Titolo:\n"
+        " 656780 IT0003128367 ENEL \n"
+        " Descrizione operazione :\n"
+        " VENDITA\n"
+        " Eseguito per :\n"
+        " 6,000\n"
+        " Data e ora di esecuzione :\n"
+        " 07/12/2026 10 10 48\n"
+        " Sede di Esecuzione :\n"
+        " IT CBOE DXE\n"
+        " PREZZO  9,916000 EUR 59,50 \n"
+        " COMMISSIONI BANCA 0,100000 EUR 0,06- \n"
+        " COSTI INTERMEDIARIO  EUR 2,25- \n"
+        " TOTALE  EUR 57,19 \n"
+        " Data di regolamento : 09/12/2026\n"
+        " Ordine : del\n"
+        " INTE1200000000000001 07/12/2026 ESEGUITO \n"
+        " Codice e descrizione Titolo:\n"
+        " 656780 IT0003128367 ENEL \n"
+        " Descrizione operazione :\n"
+        " VENDITA\n"
+        " Eseguito per :\n"
+        " 12,000\n"
+        " Data e ora di esecuzione :\n"
+        " 07/12/2026 10 10 48\n"
+        " Sede di Esecuzione :\n"
+        " IT CBOE DXE\n"
+    )
+    PAGE2 = (
+        " PREZZO  9,916000 EUR 118,99 \n"
+        " COMMISSIONI BANCA 0,100000 EUR 0,12- \n"
+        " TOTALE  EUR 118,87 \n"
+        " Data di regolamento : 09/12/2026\n"
+    )
+
+    def trades(self):
+        blocks = split_trade_blocks([self.PAGE1, self.PAGE2])
+        return [t for t in (parse_trade_block(b) for b in blocks) if t]
+
+    def test_page_join_yields_one_block_per_execution(self):
+        self.assertEqual(len(split_trade_blocks([self.PAGE1, self.PAGE2])), 2)
+        self.assertEqual(len(self.trades()), 2)
+
+    def test_partial_executions_of_one_ordine_get_distinct_stable_hashes(self):
+        first = self.trades()
+        second = self.trades()
+        self.assertEqual(first[0].ordine, first[1].ordine)
+        self.assertNotEqual(first[0].import_hash, first[1].import_hash)
+        self.assertEqual(
+            [t.import_hash for t in first], [t.import_hash for t in second]
+        )
+
+    def test_page_spanning_block_keeps_totals(self):
+        t2 = self.trades()[1]
+        self.assertEqual(t2.quantity, Decimal("12"))
+        self.assertEqual(t2.price_per_unit, Decimal("9.916"))
+        self.assertEqual(t2.fees, Decimal("0.12"))
+        self.assertEqual(t2.net_amount, Decimal("118.87"))
+        self.assertEqual(t2.settled_at, datetime(2026, 12, 9))
+
+    def test_costs_intermediario_folded_into_fees(self):
+        t1 = self.trades()[0]
+        # COMMISSIONI 0,06- + COSTI INTERMEDIARIO 2,25- = -2.31; SELL flips sign
+        self.assertEqual(t1.fees, Decimal("2.31"))
+        self.assertEqual(t1.net_amount, Decimal("57.19"))
+
+
 class _FakeResult:
     def __init__(self, items):
         self._items = list(items)
@@ -269,6 +346,21 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second.duplicates, 1)
         self.assertTrue(all(t.duplicate for t in second.trades))
 
+    async def test_preview_marks_legacy_ordine_only_hash_as_duplicate(self):
+        import services.isp_trade_import as mod
+        orig = mod.FXService
+        mod.FXService = lambda: _FakeFX()
+        try:
+            trades = parse_pdf(ETF_PDF.read_bytes())
+            legacy = scoped_hash("acct-1", _legacy_import_hash(trades[0].ordine))
+            preview = await mod.preview_trades(
+                ETF_PDF.read_bytes(), existing_hashes={legacy}, account_id="acct-1"
+            )
+        finally:
+            mod.FXService = orig
+        self.assertEqual(preview.duplicates, 1)
+        self.assertTrue(all(t.duplicate for t in preview.trades))
+
 
 class ConfirmTests(unittest.IsolatedAsyncioTestCase):
     async def test_confirm_inserts_and_skips_duplicates(self):
@@ -309,6 +401,51 @@ class ConfirmTests(unittest.IsolatedAsyncioTestCase):
         db2 = _FakeDb([[account], ["h1"], []])
         result2 = await mod.confirm_trades(db2, "u1", "acct-1", items, {"h1"})
         self.assertEqual(result2, {"saved": 0, "skipped_duplicates": 1})
+
+    async def test_confirm_skips_intra_batch_duplicate_hash(self):
+        """Two identical confirmation blocks in one PDF: the second must be
+        skipped, not crash on the transactions_import_hash_key constraint."""
+        from shared.models import Account
+
+        import services.isp_trade_import as mod
+        from services.isp_trade_import import IspTradePreviewItem
+
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        t = parse_pdf(ETF_PDF.read_bytes())[0]
+        item = IspTradePreviewItem(
+            import_hash="h-dup", ordine=t.ordine, isin=t.isin, description=t.description,
+            transaction_type=t.transaction_type, asset_class=t.asset_class,
+            quantity=t.quantity, price_per_unit=t.price_per_unit, fees=t.fees,
+            net_amount=t.net_amount, executed_at=t.executed_at, settled_at=t.settled_at,
+            fx_rate_to_eur=Decimal("1.0"), net_amount_eur=Decimal("997.50"),
+            price_per_unit_eur=Decimal("39.64"),
+        )
+        db = _FakeDb([[account], [], []])
+        result = await mod.confirm_trades(db, "u1", "acct-1", [item, item], {"h-dup"})
+        self.assertEqual(result, {"saved": 1, "skipped_duplicates": 1})
+
+    async def test_confirm_recognizes_legacy_ordine_only_hash(self):
+        """A trade stored before executions got distinct hashes (ordine-only
+        hash) must still be skipped when its PDF is re-imported."""
+        from shared.models import Account
+
+        import services.isp_trade_import as mod
+        from services.isp_trade_import import IspTradePreviewItem
+
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        t = parse_pdf(ETF_PDF.read_bytes())[0]
+        item = IspTradePreviewItem(
+            import_hash="h-new", ordine=t.ordine, isin=t.isin, description=t.description,
+            transaction_type=t.transaction_type, asset_class=t.asset_class,
+            quantity=t.quantity, price_per_unit=t.price_per_unit, fees=t.fees,
+            net_amount=t.net_amount, executed_at=t.executed_at, settled_at=t.settled_at,
+            fx_rate_to_eur=Decimal("1.0"), net_amount_eur=Decimal("997.50"),
+            price_per_unit_eur=Decimal("39.64"),
+        )
+        legacy = scoped_hash("acct-1", _legacy_import_hash(t.ordine))
+        db = _FakeDb([[account], [legacy]])
+        result = await mod.confirm_trades(db, "u1", "acct-1", [item], {"h-new"})
+        self.assertEqual(result, {"saved": 0, "skipped_duplicates": 1})
 
     async def test_confirm_unknown_account_raises(self):
         import services.isp_trade_import as mod
