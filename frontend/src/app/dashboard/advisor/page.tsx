@@ -46,7 +46,7 @@ export default function AdvisorPage() {
   const [messages, setMessages]   = useState<Message[]>([]);
   const [input, setInput]         = useState("");
   const [sessionId, setSessionId] = useState<string | undefined>();
-  const [provider, setProvider]   = useState<Provider>("gemini");
+  const [provider, setProvider]   = useState<Provider>("mistral");
   const [error, setError]         = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 

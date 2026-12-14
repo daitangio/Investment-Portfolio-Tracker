@@ -52,7 +52,7 @@ class AnalyzeRequest(BaseModel):
     sector: Optional[str] = None
     coingecko_id: Optional[str] = None
     horizon: Literal["trading", "investing"] = "trading"
-    provider: Literal["claude", "openai", "gemini", "ollama", "lmstudio", "mistral"] = "gemini"
+    provider: Literal["claude", "openai", "gemini", "ollama", "lmstudio", "mistral"] = "mistral"
     extra_context: Optional[str] = None
     as_of_date: Optional[str] = None  # ISO date "YYYY-MM-DD" — analyze up to this date
 

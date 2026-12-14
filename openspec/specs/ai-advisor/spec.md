@@ -6,11 +6,11 @@ The AI advisor and multi-agent analysis pipeline support multiple LLM providers 
 
 ## Requirements
 
-### Requirement: Mistral as a selectable AI provider
-The system SHALL accept `"mistral"` as a valid provider value in all provider dispatch paths: advisor chat (`call_chat_llm`), analysis synthesis (`call_synthesis_llm`), and specialist-agent cheap calls (`call_cheap_llm`).
+### Requirement: Mistral as the default AI provider
+The system SHALL accept `"mistral"` as a valid provider value in all provider dispatch paths — advisor chat (`call_chat_llm`), analysis synthesis (`call_synthesis_llm`), and specialist-agent cheap calls (`call_cheap_llm`) — and SHALL use `"mistral"` as the default when the request omits `provider` (backend request models, `ai_advisor_service.chat()`, and frontend provider selectors).
 
 #### Scenario: Advisor chat with Mistral provider
-- **WHEN** a user sends a chat message with `provider: "mistral"` and a valid `MISTRAL_API_KEY` is configured
+- **WHEN** a user sends a chat message with `provider: "mistral"` (or omits it) and a valid `MISTRAL_API_KEY` is configured
 - **THEN** the advisor responds using the Mistral model via `https://api.mistral.ai/v1/chat/completions`
 
 #### Scenario: Analysis synthesis with Mistral provider

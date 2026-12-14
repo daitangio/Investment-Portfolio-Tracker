@@ -157,7 +157,7 @@ export default function AnalysisPage() {
   const coingeckoId = sp.get("coingecko_id") ?? undefined;
 
   const [horizon, setHorizon]   = useState<Horizon>("trading");
-  const [provider, setProvider] = useState<Provider>("gemini");
+  const [provider, setProvider] = useState<Provider>("mistral");
   const [interval, setInterval] = useState<TVInterval>("D");
   const [result, setResult]     = useState<AnalysisResult | null>(null);
   const [signalResult, setSignalResult] = useState<SignalResult | null>(null);

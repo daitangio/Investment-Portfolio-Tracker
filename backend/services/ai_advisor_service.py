@@ -78,7 +78,7 @@ class AIAdvisorService:
         user: User,
         message: str,
         session_id: Optional[str] = None,
-        provider: str = "gemini",
+        provider: str = "mistral",
     ) -> AdvisorResponse:
         from services.agents._base import call_chat_llm
 
