@@ -14,6 +14,15 @@ interface Message {
 }
 
 const SUGGESTED_PROMPTS = [
+  "Analizza il rischio del mio portafoglio e suggerisci miglioramenti",
+  "Qual è il mio principale rischio di concentrazione?",
+  "Quali posizioni hanno il miglior e il peggior P&L non realizzato?",
+  
+  "Trova opportunità di compensazione delle minusvalenze (regole fiscali italiane)",
+  "Quanto è diversificato il mio portafoglio tra i settori?",
+  "Quali posizioni dovrei considerare di ridurre?",
+  "Riassumi lo stato di salute complessivo del mio portafoglio",
+    
   "Analyse my portfolio's risk and suggest improvements",
   "What's my biggest concentration risk?",
   "Which positions have the best and worst unrealised P&L?",

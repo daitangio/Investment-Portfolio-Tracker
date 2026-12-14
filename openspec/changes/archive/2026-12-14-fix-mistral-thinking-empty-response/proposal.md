@@ -11,6 +11,10 @@ Mistral advisor chat intermittently returns an empty answer with HTTP 200. The c
 - Update the existing test that enshrines thinking-only → `""` and add regression tests for thinking-only content and for the thinking-disabled payload + 400 retry.
 - No API contract changes; no frontend changes; no config changes.
 
+## Follow-up (field report): answer still truncated on mistral-large-latest
+
+Live logs after the fix showed `completion_tokens: 2000, reasoning_tokens: 1921` — thinking still ran. Root cause: `thinking: {type: disabled}` is the deprecated magistral parameter; current `mistral-large-latest` (mistral-large-4 family) requires `reasoning_effort: "none"` and rejects `thinking`, so the 400/422 retry dropped all thinking control. Additionally `max_tokens` is a shared thinking+answer budget, so 2000 left only ~79 tokens for the answer. The follow-up plan (design + tasks section 5) adds `reasoning_effort: "none"`, a targeted retry, `max_tokens` 2000 → 8192 for advisor chat, and `finish_reason == "length"` detection.
+
 ## Capabilities
 
 ### New Capabilities

@@ -108,7 +108,7 @@ class AIAdvisorService:
                 messages=messages,
                 system=system,
                 provider=provider,  # type: ignore[arg-type]
-                max_tokens=2000,
+                max_tokens=16384,
             )
             if settings.ai_advisor_debug:
                 logger.info("[Advisor] chat OUTPUT: provider=%s type=%s len=%d preview=%s",

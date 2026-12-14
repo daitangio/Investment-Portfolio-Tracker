@@ -225,7 +225,85 @@ class TestMistralRunnersContentHandling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"score": 80})
         payload = mock_client.post.call_args.kwargs["json"]
         self.assertEqual(payload.get("thinking"), {"type": "disabled"})
+        self.assertEqual(payload.get("reasoning_effort"), "none")
         self.assertEqual(payload.get("response_format"), {"type": "json_object"})
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_sends_reasoning_effort_none(self, mock_client_cls):
+        """mistral-large-4 family only honors reasoning_effort: "none" to disable thinking."""
+        from services.agents._base import _run_mistral_chat
+        mock_client = self._mock_client(mock_client_cls, self._resp(200, "ok"))
+
+        await _run_mistral_chat(
+            messages=[{"role": "user", "content": "hi"}],
+            system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+        )
+        self.assertEqual(mock_client.post.call_count, 1)
+        payload = mock_client.post.call_args.kwargs["json"]
+        self.assertEqual(payload.get("reasoning_effort"), "none")
+        self.assertEqual(payload.get("thinking"), {"type": "disabled"})
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_retry_drops_only_rejected_field(self, mock_client_cls):
+        """When the API rejects reasoning_effort (extra_forbidden), retry keeps thinking and vice versa."""
+        from services.agents._base import _run_mistral_chat
+        for rejected, body in {
+            "reasoning_effort": '{"detail":[{"type":"extra_forbidden","loc":["body","reasoning_effort"]}]}',
+            "thinking": '{"detail":[{"type":"extra_forbidden","loc":["body","thinking"]}]}',
+        }.items():
+            with self.subTest(rejected=rejected):
+                resp_err = self._resp(422, None, text=body)
+                resp_ok = self._resp(200, "the answer")
+                mock_client = self._mock_client(mock_client_cls, [resp_err, resp_ok])
+
+                result = await _run_mistral_chat(
+                    messages=[{"role": "user", "content": "hi"}],
+                    system="sys", model="some-model", api_key="test-key-123456", max_tokens=100,
+                )
+                self.assertEqual(result, "the answer")
+                self.assertEqual(mock_client.post.call_count, 2)
+                second_payload = mock_client.post.call_args_list[1].kwargs["json"]
+                self.assertNotIn(rejected, second_payload)
+                other = "thinking" if rejected == "reasoning_effort" else "reasoning_effort"
+                self.assertIn(other, second_payload)
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_live_rejection_sequence_downgrades_to_low(self, mock_client_cls):
+        """Live sequence on mistral-large-latest: 422 rejects 'thinking' (extra_forbidden),
+        then 400 rejects reasoning_effort 'none' (supported: high/low/medium) — the third
+        attempt must drop 'thinking' and downgrade reasoning_effort to 'low'."""
+        from services.agents._base import _run_mistral_chat
+        resp_422 = self._resp(422, None, text='{"detail":[{"type":"extra_forbidden","loc":["body","thinking"]}]}')
+        resp_400 = self._resp(400, None, text='{"message":"reasoning_effort none is not supported for this model, supported values: [high, low, medium]","code":"3051"}')
+        resp_ok = self._resp(200, "full answer")
+        mock_client = self._mock_client(mock_client_cls, [resp_422, resp_400, resp_ok])
+
+        result = await _run_mistral_chat(
+            messages=[{"role": "user", "content": "hi"}],
+            system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+        )
+        self.assertEqual(result, "full answer")
+        self.assertEqual(mock_client.post.call_count, 3)
+        final_payload = mock_client.post.call_args_list[2].kwargs["json"]
+        self.assertNotIn("thinking", final_payload)
+        self.assertEqual(final_payload.get("reasoning_effort"), "low")
+
+    @patch("services.agents._base.httpx.AsyncClient")
+    async def test_run_mistral_chat_finish_reason_length_does_not_raise(self, mock_client_cls):
+        """finish_reason=length (truncated by shared max_tokens budget) is handled, not raised."""
+        from services.agents._base import _run_mistral_chat
+        resp = self._resp(200, [{"type": "text", "text": "partial answer..."}])
+        resp.json.return_value["choices"][0]["finish_reason"] = "length"
+        resp.json.return_value["usage"] = {"completion_tokens": 100, "reasoning_tokens": 90}
+        mock_client = self._mock_client(mock_client_cls, resp)
+
+        with self.assertLogs("services.agents._base", level="WARNING") as cm:
+            result = await _run_mistral_chat(
+                messages=[{"role": "user", "content": "hi"}],
+                system="sys", model="mistral-large-latest", api_key="test-key-123456", max_tokens=100,
+            )
+        self.assertEqual(result, "partial answer...")
+        self.assertTrue(any("TRUNCATED" in m for m in cm.output))
 
 
 if __name__ == "__main__":

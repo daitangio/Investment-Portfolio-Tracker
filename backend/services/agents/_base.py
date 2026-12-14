@@ -220,20 +220,67 @@ async def _run_openai_model(
 
 # ─── Mistral AI (La Plateforme — OpenAI-compatible) ──────────────────────────
 
+def _mistral_warn_if_truncated(data: dict, caller: str) -> None:
+    """Log a warning when the completion was cut off by the shared max_tokens budget.
+
+    reasoning tokens count against max_tokens, so a reasoning-heavy response can
+    end with finish_reason "length" and a truncated answer.
+    """
+    try:
+        finish_reason = data["choices"][0].get("finish_reason")
+    except (KeyError, IndexError, AttributeError):
+        return
+    if finish_reason == "length":
+        logger.warning(
+            "[Mistral] %s response TRUNCATED (finish_reason=length) — max_tokens budget exhausted, "
+            "reasoning tokens may have consumed it. usage=%s",
+            caller, data.get("usage", {}),
+        )
+
+
 async def _mistral_post(client: httpx.AsyncClient, api_key: str, payload: dict) -> httpx.Response:
     """POST a chat-completions payload to Mistral.
 
-    Payloads carry "thinking": {"type": "disabled"} so reasoning models spend
-    the token budget on the answer, not on reasoning. Models that don't support
-    the parameter reject it as an extra field (HTTP 400 or 422 extra_forbidden)
-    — retry once without it.
+    Payloads carry "thinking": {"type": "disabled"} (magistral) and
+    "reasoning_effort": "none" (mistral-large-4 family, what mistral-large-latest
+    resolves to) so reasoning models spend the token budget on the answer, not
+    on reasoning. Models reject unsupported parameters with HTTP 400/422, so
+    retry (at most twice, once per reasoning-control field) dropping or
+    downgrading only the field named in the error body:
+    - "thinking" extra_forbidden → drop it.
+    - "reasoning_effort" rejected with "not supported" (live model supports only
+      high/low/medium — "none" is not accepted) → downgrade once to "low";
+      if rejected again → drop it.
+    If both are rejected the call proceeds with reasoning on, relying on the
+    larger max_tokens budget, the finish_reason truncation warning, and the
+    thinking-text fallback.
     """
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     url = "https://api.mistral.ai/v1/chat/completions"
     resp = await client.post(url, headers=headers, json=payload)
-    if resp.status_code in (400, 422) and "thinking" in resp.text:
-        logger.debug("[Mistral] model rejected 'thinking' param (status=%d) — retrying without it", resp.status_code)
-        resp = await client.post(url, headers=headers, json={k: v for k, v in payload.items() if k != "thinking"})
+    downgraded = False
+    for _ in range(2):
+        if resp.status_code not in (400, 422):
+            break
+        body = resp.text
+        retry_payload = dict(payload)
+        changed = False
+        if "thinking" in body:
+            retry_payload.pop("thinking", None)
+            changed = True
+        if "reasoning_effort" in body:
+            if not downgraded and "low" in body:
+                retry_payload["reasoning_effort"] = "low"
+                downgraded = True
+            else:
+                retry_payload.pop("reasoning_effort", None)
+            changed = True
+        if not changed:
+            break
+        logger.debug("[Mistral] status=%d rejected reasoning params — retrying with payload keys %s",
+                     resp.status_code, sorted(retry_payload))
+        payload = retry_payload
+        resp = await client.post(url, headers=headers, json=retry_payload)
     return resp
 
 
@@ -249,6 +296,7 @@ async def _run_mistral_model(
         "model": model,
         "max_tokens": max_tokens,
         "thinking": {"type": "disabled"},
+        "reasoning_effort": "none",
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},
@@ -263,6 +311,7 @@ async def _run_mistral_model(
             logger.error("[Mistral] model FAILED: status=%d body=%s", resp.status_code, resp.text[:500])
             raise RuntimeError(_mistral_error(resp))
         data = resp.json()
+    _mistral_warn_if_truncated(data, "model")
     raw_content = data["choices"][0]["message"]["content"]
     text = _mistral_content_text(raw_content)
     if _debug():
@@ -492,7 +541,7 @@ async def _run_mistral_chat(
 ) -> str:
     """Multi-turn chat via Mistral's OpenAI-compatible chat completions endpoint."""
     msgs = [{"role": "system", "content": system}] + messages
-    payload = {"model": model, "max_tokens": max_tokens, "thinking": {"type": "disabled"}, "messages": msgs}
+    payload = {"model": model, "max_tokens": max_tokens, "thinking": {"type": "disabled"}, "reasoning_effort": "none", "messages": msgs}
     if _debug():
         logger.info("[Mistral] chat REQUEST: model=%s max_tokens=%d payload=%s",
                     model, max_tokens, json.dumps(payload, default=str)[:6000])
@@ -502,6 +551,7 @@ async def _run_mistral_chat(
             logger.error("[Mistral] chat FAILED: status=%d body=%s", resp.status_code, resp.text[:500])
             raise RuntimeError(_mistral_error(resp))
         data = resp.json()
+    _mistral_warn_if_truncated(data, "chat")
     raw_content = data["choices"][0]["message"]["content"]
     usage = data.get("usage", {})
     if _debug():
