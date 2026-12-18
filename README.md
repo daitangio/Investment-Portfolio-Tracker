@@ -97,6 +97,26 @@ GEMINI_API_KEY=your-key
 - API hard cap: **262144 completion tokens** per request (`max_tokens` above that → HTTP 400 code 3058). The advisor chat uses `max_tokens=16384` (shared budget between reasoning and answer; see `backend/services/ai_advisor_service.py`).
 - Reasoning is controlled per request with `reasoning_effort` (`"none"` is downgraded to `"low"` on models that don't accept `"none"`) plus the legacy `thinking: {type: disabled}` field; unsupported fields are dropped automatically on 400/422 (`backend/services/agents/_base.py`).
 
+### Advisor chat history
+
+Advisor conversations are stored server-side and can be reopened from the history panel. The page restores the most recently active conversation after a reload and lists up to 50 conversations.
+
+**Breaking provider behavior:** the AI provider is fixed for each conversation. The provider selector is locked while a saved conversation is active; click **New Chat** to use a different provider. Direct API requests that try to change an existing conversation's provider receive HTTP 409. Conversations that predate provider metadata are backfilled as `mistral`, which may not identify the provider that originally produced their answers.
+
+Back up the database, then apply the migration before running the updated backend against an existing database:
+
+```bash
+docker compose exec -T -w /app backend python -m alembic upgrade head
+```
+
+The migration handles both a missing `advisor_conversations` table and one previously created by startup `create_all`. To roll back the schema change:
+
+```bash
+docker compose exec -T -w /app backend python -m alembic downgrade 20261129_01
+```
+
+The downgrade removes only the `provider` column; it does not delete conversations or messages. Rolling back the application without running the downgrade is also safe because the old code ignores the extra column.
+
 ## Broker Imports
 
 | Source | Method | Notes |

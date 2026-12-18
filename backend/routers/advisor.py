@@ -11,7 +11,12 @@ from sqlalchemy import select, desc
 from database import get_db
 from shared.models import AdvisorConversation, User
 from shared.auth import get_current_user
-from services.ai_advisor_service import AIAdvisorService
+from services.ai_advisor_service import (
+    AIAdvisorService,
+    AdvisorProviderMismatchError,
+    AdvisorSessionNotFoundError,
+    normalize_session_id,
+)
 from services.portfolio_engine import PortfolioEngine
 from services.analytics_engine import AnalyticsEngine
 from services.market_data_service import MarketDataService
@@ -22,12 +27,14 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
-    provider: str = "mistral"  # "claude" | "openai" | "gemini" | "ollama" | "lmstudio" | "mistral"
+    # Omitted means Mistral for a new chat, or the stored provider for an existing one.
+    provider: Optional[str] = None  # "claude" | "openai" | "gemini" | "ollama" | "lmstudio" | "mistral"
 
 
 class ChatResponse(BaseModel):
     content: str
     session_id: str
+    provider: str
     tool_calls: list[str]
     input_tokens: int
     output_tokens: int
@@ -36,10 +43,23 @@ class ChatResponse(BaseModel):
 class ConversationSummary(BaseModel):
     id: str
     title: Optional[str]
+    provider: str
     last_active_at: datetime
     total_input_tokens: int
     total_output_tokens: int
     message_count: int
+
+
+class ConversationMessage(BaseModel):
+    role: str
+    content: str
+    created_at: Optional[datetime] = None
+
+
+class ConversationMessagesResponse(BaseModel):
+    session_id: str
+    provider: str
+    messages: list[ConversationMessage]
 
 
 def _get_advisor(db: AsyncSession) -> AIAdvisorService:
@@ -60,15 +80,21 @@ async def chat(
     The advisor has access to your real portfolio data via tool use.
     """
     advisor = _get_advisor(db)
-    response = await advisor.chat(
-        user=current_user,
-        message=body.message,
-        session_id=body.session_id,
-        provider=body.provider,
-    )
+    try:
+        response = await advisor.chat(
+            user=current_user,
+            message=body.message,
+            session_id=body.session_id,
+            provider=body.provider,
+        )
+    except AdvisorSessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AdvisorProviderMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ChatResponse(
         content=response.content,
         session_id=response.session_id,
+        provider=response.provider,
         tool_calls=response.tool_calls,
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,
@@ -121,6 +147,7 @@ async def list_sessions(
         ConversationSummary(
             id=c.id,
             title=c.title,
+            provider=c.provider,
             last_active_at=c.last_active_at,
             total_input_tokens=c.total_input_tokens,
             total_output_tokens=c.total_output_tokens,
@@ -130,16 +157,19 @@ async def list_sessions(
     ]
 
 
-@router.get("/sessions/{session_id}/messages")
+@router.get("/sessions/{session_id}/messages", response_model=ConversationMessagesResponse)
 async def get_session_messages(
     session_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Get full message history for a session."""
+    normalized_session_id = normalize_session_id(session_id)
+    if normalized_session_id is None:
+        raise HTTPException(status_code=404, detail="Session not found")
     result = await db.execute(
         select(AdvisorConversation).where(
-            AdvisorConversation.id == session_id,
+            AdvisorConversation.id == normalized_session_id,
             AdvisorConversation.user_id == current_user.id,
         )
     )
@@ -147,22 +177,33 @@ async def get_session_messages(
     if not conv:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    # Extract user-facing messages (role: user/assistant, text only)
+    # Extract user-facing messages, preserving metadata when it exists.
     messages = []
     for msg in conv.messages:
         role = msg.get("role", "")
+        if role not in ("user", "assistant"):
+            continue
         content = msg.get("content", "")
+        created_at = msg.get("created_at")
         if isinstance(content, str):
-            messages.append({"role": role, "content": content})
+            messages.append({
+                "role": role, "content": content, "created_at": created_at,
+            })
         elif isinstance(content, list):
             text = " ".join(
                 block.get("text", "") for block in content
                 if isinstance(block, dict) and block.get("type") == "text"
             )
             if text:
-                messages.append({"role": role, "content": text})
+                messages.append({
+                    "role": role, "content": text, "created_at": created_at,
+                })
 
-    return {"session_id": session_id, "messages": messages}
+    return ConversationMessagesResponse(
+        session_id=normalized_session_id,
+        provider=conv.provider,
+        messages=messages,
+    )
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
@@ -171,9 +212,12 @@ async def delete_session(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    normalized_session_id = normalize_session_id(session_id)
+    if normalized_session_id is None:
+        raise HTTPException(status_code=404, detail="Session not found")
     result = await db.execute(
         select(AdvisorConversation).where(
-            AdvisorConversation.id == session_id,
+            AdvisorConversation.id == normalized_session_id,
             AdvisorConversation.user_id == current_user.id,
         )
     )

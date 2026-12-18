@@ -213,6 +213,7 @@ class AdvisorConversation(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=gen_uuid)
     user_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    provider: Mapped[str] = mapped_column(String(50), default="mistral", server_default="mistral", nullable=False)
     title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     messages: Mapped[list] = mapped_column(JSONB, default=list)
     total_input_tokens: Mapped[int] = mapped_column(Integer, default=0)
