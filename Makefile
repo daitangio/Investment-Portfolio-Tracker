@@ -52,8 +52,11 @@ rebuild: ensure-env ensure-volumes ## Rebuild Docker images with cache and resta
 	$(COMPOSE) build
 	$(COMPOSE) up -d --remove-orphans
 
-clean-rebuild: ensure-env ensure-volumes ## Rebuild from scratch without Docker cache
-	$(COMPOSE) down --remove-orphans
+remove-caches: ensure-env stop
+	@docker volume rm  $(shell $(COMPOSE) volumes -q | grep node_modules ) || echo "Nothing to delete"
+
+clean-rebuild: ensure-env ensure-volumes remove-caches ## Rebuild from scratch without Docker cache. Ensure also node modules cache is zapped
+	$(COMPOSE) down --remove-orphans	
 	$(COMPOSE) build --no-cache
 	$(COMPOSE) up -d
 
