@@ -12,6 +12,7 @@ import {
 import { useOllamaStatus, useLMStudioStatus, type Provider } from "@/lib/hooks/useTrading";
 import { Send, Bot, User, Loader2, Sparkles, RefreshCw, Trash2 } from "lucide-react";
 import clsx from "clsx";
+import AdvisorMarkdown from "@/components/AdvisorMarkdown";
 
 const SUGGESTED_PROMPTS = [
   "Analizza il rischio del mio portafoglio e suggerisci miglioramenti",
@@ -389,7 +390,11 @@ function MessageBubble({ message, provider }: { message: AdvisorMessage; provide
           "rounded-2xl p-4 text-sm leading-relaxed",
           isUser ? "bg-blue-600 text-white rounded-tr-sm" : "bg-gray-900 border border-gray-800 text-gray-200 rounded-tl-sm"
         )}>
-          <FormattedContent content={message.content} />
+          {isUser ? (
+            <p className="whitespace-pre-wrap">{message.content}</p>
+          ) : (
+            <AdvisorMarkdown content={message.content} />
+          )}
         </div>
         {(time || (!isUser && providerCfg)) && (
           <div className="flex items-center gap-2 mt-1 px-1">
@@ -400,36 +405,6 @@ function MessageBubble({ message, provider }: { message: AdvisorMessage; provide
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function FormattedContent({ content }: { content: string }) {
-  const lines = content.split("\n");
-  return (
-    <div className="space-y-1">
-      {lines.map((line, i) => {
-        if (line.startsWith("### ")) return <h4 key={i} className="font-semibold text-sm mt-2 text-gray-100">{line.slice(4)}</h4>;
-        if (line.startsWith("## "))  return <h3 key={i} className="font-semibold text-base mt-3 text-gray-100">{line.slice(3)}</h3>;
-        if (line.startsWith("# "))   return <h2 key={i} className="font-bold text-lg mt-3 text-gray-100">{line.slice(2)}</h2>;
-        if (line.startsWith("- ") || line.startsWith("• ")) return <p key={i} className="pl-3">• {line.slice(2)}</p>;
-        if (line.startsWith("⚠️") || line.startsWith("_This analysis"))
-          return <p key={i} className="text-xs text-yellow-600/80 mt-3 italic">{line.replace(/^_|_$/g, "")}</p>;
-        if (line.startsWith("**") && line.endsWith("**"))
-          return <p key={i} className="font-semibold text-gray-100">{line.slice(2, -2)}</p>;
-        if (!line.trim()) return <div key={i} className="h-1" />;
-        // Inline bold
-        const parts = line.split(/(\*\*[^*]+\*\*)/g);
-        return (
-          <p key={i}>
-            {parts.map((part, j) =>
-              part.startsWith("**") && part.endsWith("**")
-                ? <strong key={j} className="text-gray-100 font-semibold">{part.slice(2, -2)}</strong>
-                : part
-            )}
-          </p>
-        );
-      })}
     </div>
   );
 }
