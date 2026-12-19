@@ -35,27 +35,14 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://invest:investpass@postgres:5432/investment_platform
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret-change-in-prod}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
-      MISTRAL_API_KEY: ${MISTRAL_API_KEY}
       AI_ADVISOR_DEBUG: ${AI_ADVISOR_DEBUG:-false}
-      POLYGON_API_KEY: ${POLYGON_API_KEY}
-      COINGECKO_API_KEY: ${COINGECKO_API_KEY}
-      PLAID_CLIENT_ID: ${PLAID_CLIENT_ID}
-      PLAID_SECRET: ${PLAID_SECRET}
       PLAID_ENV: ${PLAID_ENV:-sandbox}
-      SNAPTRADE_CLIENT_ID: ${SNAPTRADE_CLIENT_ID}
-      SNAPTRADE_CONSUMER_KEY: ${SNAPTRADE_CONSUMER_KEY}
-      KRAKEN_API_KEY: ${KRAKEN_API_KEY}
-      KRAKEN_API_SECRET: ${KRAKEN_API_SECRET}
-      COINBASE_API_KEY: ${COINBASE_API_KEY}
-      COINBASE_API_SECRET: ${COINBASE_API_SECRET}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dev-encryption-key-32bytes-here!}
@@ -77,17 +64,12 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://invest:investpass@postgres:5432/investment_platform
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
-      MISTRAL_API_KEY: ${MISTRAL_API_KEY}
       AI_ADVISOR_DEBUG: ${AI_ADVISOR_DEBUG:-false}
-      POLYGON_API_KEY: ${POLYGON_API_KEY}
-      COINGECKO_API_KEY: ${COINGECKO_API_KEY}      
     volumes:
       - ./backend:/app
     depends_on:
@@ -101,12 +83,11 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://invest:investpass@postgres:5432/investment_platform
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
-      POLYGON_API_KEY: ${POLYGON_API_KEY}
-      COINGECKO_API_KEY: ${COINGECKO_API_KEY}
     volumes:
       - ./backend:/app
     depends_on:

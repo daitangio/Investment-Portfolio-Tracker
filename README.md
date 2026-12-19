@@ -96,6 +96,9 @@ GEMINI_API_KEY=your-key
 - Default model is `mistral-large-latest` (currently `mistral-large-4`, 1M context window, reasoning-capable).
 - API hard cap: **262144 completion tokens** per request (`max_tokens` above that → HTTP 400 code 3058). The advisor chat uses `max_tokens=16384` (shared budget between reasoning and answer; see `backend/services/ai_advisor_service.py`).
 - Reasoning is controlled per request with `reasoning_effort` (`"none"` is downgraded to `"low"` on models that don't accept `"none"`) plus the legacy `thinking: {type: disabled}` field; unsupported fields are dropped automatically on 400/422 (`backend/services/agents/_base.py`).
+- You can change the model using the MISTRAL_MODEL variable (see .env.sample for a short list)
+  For the full list take a look at https://docs.mistral.ai/models and [look for the ID in the specific model card, like this](https://docs.mistral.ai/models/zai-glm-5-4).
+  
 
 ### Advisor chat history
 
