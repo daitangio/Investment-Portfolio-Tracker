@@ -21,6 +21,7 @@ from shared.models import Account, Asset, Holding, Price, Transaction, User
 from shared.cache import cache_get, cache_set
 from services.market_data_service import MarketDataService
 from services.fx_service import FXService
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -570,7 +571,9 @@ class PortfolioEngine:
                 for aid in asset_ids if aid in assets
             }
             symbol_meta = {
-                assets[aid].symbol: {"asset_class": assets[aid].asset_class, "ticker": assets[aid].polygon_ticker}
+                assets[aid].symbol: {
+                    "asset_class": assets[aid].asset_class, "ticker": assets[aid].polygon_ticker, "name": assets[aid].name,
+                }
                 for aid in asset_ids if aid in assets
             }
             prices = await self.market_data.get_batch_prices(symbols, symbol_currencies, symbol_meta)
@@ -602,7 +605,7 @@ class PortfolioEngine:
         fx = None
         spot_rates_to_eur: dict[str, Decimal] = {}  # 1 foreign = X EUR
         if spot_currencies:
-            fx = FXService()
+            fx = FXService(shared_http())
             for ccy in spot_currencies:
                 spot_rates_to_eur[ccy] = await fx.get_rate_on_date(ccy, "EUR", state.as_of)
 
@@ -636,7 +639,7 @@ class PortfolioEngine:
                 fx_requests.add((cost_ccy, "EUR", ev.cost_acquired_at.date().isoformat()))
 
         if fx_requests and not fx:
-            fx = FXService()
+            fx = FXService(shared_http())
 
         if fx_requests:
             for from_c, to_c, day in fx_requests:

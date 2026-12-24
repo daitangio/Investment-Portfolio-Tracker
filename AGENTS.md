@@ -35,6 +35,8 @@ make install        # create repo-root .venv with backend deps + npm install fro
 
 make test           # backend tests: cd backend && ../.venv/bin/python -m pytest tests -q
 make type-check     # frontend: tsc --noEmit
+make database_backup   # dump the database to backups/ (git-ignored)
+make database_upgrade  # apply migrations in a one-off container
 make push MSG="..." # git pull --rebase, add -A, commit, push (repo convention for committing)
 ```
 
@@ -52,7 +54,7 @@ Local ports: frontend 3000, backend 8010 (API docs at `http://localhost:8010/doc
 
 ### Backend (`backend/`)
 
-Layered: `routers/` (thin HTTP layer, wired in `main.py` under `/api/v1/*`) → `services/` (business logic) → `shared/` (`models.py`, `auth.py`, `cache.py`, `assets.py`). The primary `database.py` (async engine + `get_db` dependency that commits on success and rolls back on exception) is at backend root. **Note**: App startup runs `Base.metadata.create_all` via lifespan in `main.py` — disable or comment this in production to avoid conflicts with Alembic (`backend/alembic/`, async `env.py`) migrations.
+Layered: `routers/` (thin HTTP layer, wired in `main.py` under `/api/v1/*`) → `services/` (business logic) → `shared/` (`models.py`, `auth.py`, `cache.py`, `assets.py`). The primary `database.py` (async engine + `get_db` dependency that commits on success and rolls back on exception) is at backend root. **Schema**: Alembic (`backend/alembic/`, async `env.py`) is the only way the schema changes; every model change needs a migration. At startup `shared/schema.py` sets up an empty database and refuses to start on one that is not at the latest revision (`make database_backup`, `make database_upgrade`).
 - `config.py`: pydantic-settings `Settings` from env vars; holds localization defaults (default currency EUR, default timezone Europe/Rome). Startup refuses missing or placeholder `JWT_SECRET_KEY` / `ENCRYPTION_KEY`; broker credentials are encrypted through `shared/crypto.py`.
 - **Portfolio engine** (`services/portfolio_engine.py`) and **analytics engine** (`services/analytics_engine.py`) are pure computation with injected data — FIFO cost basis, per-transaction FX, realized/unrealized P&L, drawdowns, benchmark comparison.
 - **Currency**: everything converts through a EUR pivot. The `FXService` class in `services/fx_service.py` handles all currency conversion. It uses Yahoo Finance as primary FX source with ECB euro foreign-exchange reference rates as fallback. Key details:

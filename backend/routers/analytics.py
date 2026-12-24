@@ -16,6 +16,7 @@ from services.analytics_engine import AnalyticsEngine, AnalyticsBundle
 from services.portfolio_engine import PortfolioEngine
 from services.market_data_service import MarketDataService
 from services.period_utils import cap_period_start_to_earliest_transaction
+from shared.http import shared_http
 
 router = APIRouter()
 
@@ -74,7 +75,7 @@ class AnalyticsBundleResponse(BaseModel):
 
 
 def _get_engine(db: AsyncSession) -> AnalyticsEngine:
-    market = MarketDataService()
+    market = MarketDataService(shared_http())
     portfolio = PortfolioEngine(db, market)
     return AnalyticsEngine(portfolio, market)
 
@@ -206,30 +207,6 @@ async def get_risk(
     return RiskResponse(**bundle.risk.__dict__)
 
 
-@router.get("/allocation", response_model=AllocationResponse)
-async def get_allocation(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    engine = _get_engine(db)
-    active_ids = await _active_account_ids(current_user.id, db)
-    start, end = AnalyticsEngine._period_to_dates("ALL")
-    start = cap_period_start_to_earliest_transaction(
-        start,
-        await _earliest_transaction_at(current_user.id, active_ids, db),
-    )
-    bundle = await engine.compute_all(
-        current_user.id,
-        "ALL",
-        "SPY",
-        current_user.cost_basis_method,
-        account_ids=active_ids or None,
-        start=start,
-        end=end,
-    )
-    return AllocationResponse(**bundle.allocation.__dict__)
-
-
 @router.get("/portfolio-value-history")
 async def get_portfolio_value_history(
     period: str = Query("1Y"),
@@ -274,8 +251,8 @@ async def get_portfolio_value_history(
         await cache_set(cache_key, payload, ttl=300)
         return payload
 
-    portfolio_engine = PortfolioEngine(db, MarketDataService())
-    analytics = AnalyticsEngine(portfolio_engine, MarketDataService())
+    portfolio_engine = PortfolioEngine(db, MarketDataService(shared_http()))
+    analytics = AnalyticsEngine(portfolio_engine, MarketDataService(shared_http()))
     series, benchmark_series = await analytics.build_portfolio_comparison_series(
         current_user.id,
         start,

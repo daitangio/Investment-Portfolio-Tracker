@@ -20,6 +20,7 @@ from scipy import optimize
 from services.market_data_service import MarketDataService
 from services.portfolio_engine import PortfolioEngine, PortfolioSummary
 from services.fx_service import FXService
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -390,7 +391,7 @@ class AnalyticsEngine:
         # Build DataFrame of prices
         frames = []
         base_ccy = "EUR"
-        fx = FXService()
+        fx = FXService(shared_http())
         fx_cache: dict[tuple[str, str, str], float] = {}
 
         for sym, prices in all_prices.items():
@@ -472,7 +473,7 @@ class AnalyticsEngine:
 
         base_ccy = "EUR"
         target_ccy = FXService._normalize_currency(display_currency)
-        fx = FXService()
+        fx = FXService(shared_http())
         try:
             result = series
             if benchmark_ccy != base_ccy:

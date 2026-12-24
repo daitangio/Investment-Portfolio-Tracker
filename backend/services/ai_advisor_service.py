@@ -9,6 +9,7 @@ New conversations default to mistral; existing conversations keep their stored p
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -150,6 +151,9 @@ class AIAdvisorService:
                             active_provider, type(response_text).__name__,
                             len(response_text) if response_text else 0,
                             repr(response_text)[:500] if response_text else "EMPTY")
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            logger.error("[Advisor] chat FAILED: provider=%s unexpected answer: %r", active_provider, exc)
+            raise RuntimeError("The AI provider sent an unexpected answer — please try again") from exc
         except (ValueError, RuntimeError) as exc:
             logger.error("[Advisor] chat FAILED: provider=%s error=%s", active_provider, exc)
             raise

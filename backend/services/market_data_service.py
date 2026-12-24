@@ -24,6 +24,12 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+def _configured_key(secret) -> str:
+    """API key, or "" while it still has its .env.example value."""
+    key = secret.get_secret_value()
+    return "" if key.startswith("your-") else key
+
+
 class MarketDataService:
     """
     Multi-provider market data service with caching.
@@ -87,10 +93,19 @@ class MarketDataService:
     _BTPFACILE_BASE = "https://btpfacile.it"
     _UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
 
-    def __init__(self):
-        self._http = httpx.AsyncClient(timeout=15.0, limits=httpx.Limits(max_connections=100))
+    _owns_http = True
+    # Remembered for the life of the process, shared by all instances
+    _bond_segment_cache: dict[str, str] = {}  # ISIN -> working MOT segment
+
+    _PRICE_CONCURRENCY = 6
+    _BORSA_CONCURRENCY = 2  # Borsa Italiana answers 429 to fast requests
+    _borsa_limit: Optional[asyncio.Semaphore] = None
+
+    def __init__(self, http: Optional[httpx.AsyncClient] = None):
+        """A client passed in stays open after close(); without one, the service has its own."""
+        self._owns_http = http is None
+        self._http = http or httpx.AsyncClient(timeout=15.0, limits=httpx.Limits(max_connections=100))
         self._asx_symbols: set[str] = set()  # Track symbols that need .AX suffix
-        self._bond_segment_cache: dict[str, str] = {}  # ISIN -> working MOT segment
 
     @classmethod
     def _is_isin(cls, symbol: str) -> bool:
@@ -115,7 +130,7 @@ class MarketDataService:
 
     @classmethod
     def borsa_type_segments(cls, name: Optional[str]) -> list[str]:
-        """Candidate MOT path segments derived from an instrument name."""
+        """MOT path segments to try, the one suggested by the instrument name first."""
         if not name:
             return list(cls._BOND_SEGMENTS)
         desc = name.upper()
@@ -125,7 +140,7 @@ class MarketDataService:
             ("BTP", "btp"), ("BOT", "bot"), ("CCT", "cct"), ("CTZ", "ctz"),
         ):
             if desc.startswith(prefix):
-                return [segment]
+                return [segment, *(s for s in cls._BOND_SEGMENTS if s != segment)]
         return list(cls._BOND_SEGMENTS)
 
     async def get_price(self, symbol: str, currency: str = "USD", asset_class: Optional[str] = None) -> Optional[float]:
@@ -161,7 +176,7 @@ class MarketDataService:
         """
         Get current prices for multiple symbols efficiently.
         symbol_currencies: optional dict of {symbol: currency} to resolve exchange.
-        symbol_meta: optional dict of {symbol: {"asset_class":..., "ticker":...}}.
+        symbol_meta: optional dict of {symbol: {"asset_class":..., "ticker":..., "name":...}}.
         """
         if not symbols:
             return {}
@@ -299,7 +314,8 @@ class MarketDataService:
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=4))
     async def _get_equity_price(
-        self, symbol: str, currency: str = "USD", asset_class: Optional[str] = None, ticker: Optional[str] = None
+        self, symbol: str, currency: str = "USD", asset_class: Optional[str] = None,
+        ticker: Optional[str] = None, name: Optional[str] = None,
     ) -> Optional[float]:
         """Polygon → Yahoo Finance fallback. Currency hint for exchange resolution."""
         if self.is_italian_share(symbol, currency, asset_class):
@@ -314,7 +330,7 @@ class MarketDataService:
         # Bonds and other ISIN-keyed instruments: Borsa Italiana MOT first,
         # btpfacile.it as fallback (e.g. on Borsa 429/errors), then Yahoo/Polygon
         if asset_class == "BOND" or (asset_class is None and self._is_isin(symbol)):
-            price = await self._borsa_italiana_spot(symbol)
+            price = await self._borsa_italiana_spot(symbol, self.borsa_type_segments(name))
             if price is None:
                 price = await self._btpfacile_spot(symbol)
                 if price is not None:
@@ -346,23 +362,29 @@ class MarketDataService:
         symbol_currencies: Optional[dict[str, str]] = None,
         symbol_meta: Optional[dict[str, dict]] = None,
     ) -> dict[str, float]:
-        """Fetch multiple equity prices."""
+        """Fetch multiple equity prices concurrently; one failure leaves the others alone."""
         ccys = symbol_currencies or {}
         meta = symbol_meta or {}
-        results = {}
-        for sym in symbols:
-            ccy = ccys.get(sym, "USD")
+        limit = asyncio.Semaphore(self._PRICE_CONCURRENCY)
+
+        async def fetch(sym: str) -> Optional[float]:
             m = meta.get(sym, {})
-            price = await self._get_equity_price(
-                sym, ccy, asset_class=m.get("asset_class"), ticker=m.get("ticker")
-            )
-            if price is not None:
-                results[sym] = price
-        return results
+            try:
+                async with limit:
+                    return await self._get_equity_price(
+                        sym, ccys.get(sym, "USD"),
+                        asset_class=m.get("asset_class"), ticker=m.get("ticker"), name=m.get("name"),
+                    )
+            except Exception as e:
+                logger.warning(f"No price for {sym}: {e}")
+                return None
+
+        prices = await asyncio.gather(*(fetch(sym) for sym in symbols))
+        return {sym: price for sym, price in zip(symbols, prices) if price is not None}
 
     async def _polygon_spot(self, symbol: str) -> Optional[float]:
         """Fetch last trade price from Polygon.io."""
-        api_key = settings.polygon_api_key.get_secret_value()
+        api_key = _configured_key(settings.polygon_api_key)
         if not api_key:
             return None
 
@@ -499,8 +521,11 @@ class MarketDataService:
             url = f"{self._BORSA_BASE}/borsa/azioni/scheda/{isin}-MTAA.html?lang=en"
         else:
             url = f"{self._BORSA_BASE}/borsa/obbligazioni/mot/{segment}/scheda/{isin}-MOTX.html?lang=en"
+        if self._borsa_limit is None:
+            self._borsa_limit = asyncio.Semaphore(self._BORSA_CONCURRENCY)
         try:
-            resp = await self._borsa_get(url, isin, headers=self._UA)
+            async with self._borsa_limit:
+                resp = await self._borsa_get(url, isin, headers=self._UA)
         except Exception as e:
             logger.debug(f"Borsa Italiana {isin} ({segment}): {e}")
             return None
@@ -579,8 +604,7 @@ class MarketDataService:
     _GRAFICI_BASE = "https://grafici.borsaitaliana.it"
     # Session JWT for the chart API. Embedded in every per-instrument chart page
     # (<chart-allinone token="...">), global across instruments and long-lived
-    # (exp ~2125), so one in-memory copy serves all bonds. Class-level defaults
-    # keep __new__-constructed test instances working.
+    # (exp ~2125), so one copy on the class serves all bonds and instances.
     _grafici_token: Optional[str] = None
     _grafici_token_at: float = 0.0
     _GRAFICI_TOKEN_TTL = 3600.0
@@ -609,8 +633,8 @@ class MarketDataService:
             return None
         token = self._parse_grafici_token(resp.text)
         if token:
-            self._grafici_token = token
-            self._grafici_token_at = now
+            MarketDataService._grafici_token = token
+            MarketDataService._grafici_token_at = now
         return token
 
     async def _grafici_history_raw(self, isin: str) -> Optional[dict]:
@@ -628,8 +652,8 @@ class MarketDataService:
             logger.debug(f"grafici history {isin}: {e}")
             return None
         if resp.status_code == 401 and self._grafici_token:
-            self._grafici_token = None
-            self._grafici_token_at = 0.0
+            MarketDataService._grafici_token = None
+            MarketDataService._grafici_token_at = 0.0
             return await self._grafici_history_raw(isin)
         if resp.status_code != 200:
             logger.debug(f"grafici history {isin}: HTTP {resp.status_code}")
@@ -1045,7 +1069,7 @@ class MarketDataService:
         return out
 
     async def _polygon_history(self, symbol: str, start: datetime, end: datetime) -> list[dict]:
-        api_key = settings.polygon_api_key.get_secret_value()
+        api_key = _configured_key(settings.polygon_api_key)
         if not api_key:
             return []
 
@@ -1223,8 +1247,8 @@ class MarketDataService:
             return {}
 
         params: dict = {"ids": ",".join(coin_ids), "vs_currencies": "usd"}
-        api_key = settings.coingecko_api_key.get_secret_value()
-        if api_key and not api_key.startswith("your-"):
+        api_key = _configured_key(settings.coingecko_api_key)
+        if api_key:
             params["x_cg_pro_api_key"] = api_key
 
         resp = await self._http.get("https://api.coingecko.com/api/v3/simple/price", params=params)
@@ -1302,4 +1326,5 @@ class MarketDataService:
         return {sym: MAPPING[sym.upper()] for sym in symbols if sym.upper() in MAPPING}
 
     async def close(self):
-        await self._http.aclose()
+        if self._owns_http:
+            await self._http.aclose()

@@ -1,9 +1,10 @@
-"""AI Advisor router — chat, session history, streaming."""
+"""AI Advisor router — chat, session history."""
+import logging
 from datetime import datetime
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
@@ -20,7 +21,9 @@ from services.ai_advisor_service import (
 from services.portfolio_engine import PortfolioEngine
 from services.analytics_engine import AnalyticsEngine
 from services.market_data_service import MarketDataService
+from shared.http import shared_http
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -63,7 +66,7 @@ class ConversationMessagesResponse(BaseModel):
 
 
 def _get_advisor(db: AsyncSession) -> AIAdvisorService:
-    market = MarketDataService()
+    market = MarketDataService(shared_http())
     portfolio = PortfolioEngine(db, market)
     analytics = AnalyticsEngine(portfolio, market)
     return AIAdvisorService(db, portfolio, analytics, market)
@@ -91,6 +94,16 @@ async def chat(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AdvisorProviderMismatchError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:  # unknown provider or missing key
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:  # error answered by the provider
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        # Fixed messages: the exception text can contain addresses and API keys
+        logger.error("[Advisor] provider request failed: %s", type(exc).__name__)
+        if isinstance(exc, httpx.TimeoutException):
+            raise HTTPException(status_code=504, detail="The AI provider did not answer in time — please try again") from None
+        raise HTTPException(status_code=502, detail="Could not reach the AI provider — check the connection and try again") from None
     return ChatResponse(
         content=response.content,
         session_id=response.session_id,
@@ -98,35 +111,6 @@ async def chat(
         tool_calls=response.tool_calls,
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,
-    )
-
-
-@router.get("/chat/stream")
-async def stream_chat(
-    message: str,
-    session_id: Optional[str] = None,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Stream AI advisor response via Server-Sent Events."""
-    advisor = _get_advisor(db)
-
-    async def event_generator():
-        try:
-            async for token in advisor.stream_chat(
-                user=current_user,
-                message=message,
-                session_id=session_id,
-            ):
-                yield f"data: {token}\n\n"
-            yield "data: [DONE]\n\n"
-        except Exception as e:
-            yield f"data: [ERROR] {str(e)}\n\n"
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

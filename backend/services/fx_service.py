@@ -20,6 +20,7 @@ import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from shared.cache import cache_get, cache_set
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +39,10 @@ class FXService:
     get_eur_rate() returns: how many EUR = 1 unit of foreign currency.
     """
 
-    def __init__(self):
-        self._http = httpx.AsyncClient(timeout=15.0)
+    def __init__(self, http: Optional[httpx.AsyncClient] = None):
+        """A client passed in stays open after close(); without one, the service has its own."""
+        self._owns_http = http is None
+        self._http = http or httpx.AsyncClient(timeout=15.0)
         self._session_cache: dict[str, Decimal] = {}
 
     @staticmethod
@@ -262,7 +265,8 @@ class FXService:
         return None
 
     async def close(self):
-        await self._http.aclose()
+        if self._owns_http:
+            await self._http.aclose()
 
 
 # ─── Helper for batch FX enrichment ──────────────────────────────────────────
@@ -279,7 +283,7 @@ async def enrich_transaction_with_eur(
     Given a transaction in any currency, compute the EUR equivalents.
     Returns dict with: fx_rate_to_eur, net_amount_eur, price_per_unit_eur
     """
-    svc = fx_svc or FXService()
+    svc = fx_svc or FXService(shared_http())
     try:
         if transaction_currency.upper() == "EUR":
             return {

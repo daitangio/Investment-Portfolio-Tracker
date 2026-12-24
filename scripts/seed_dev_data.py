@@ -15,8 +15,9 @@ import random
 
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
-from shared.models import Base, User, Account, Asset, Transaction
+from shared.models import User, Account, Asset, Transaction
 from shared.auth import hash_password
+from shared.schema import ensure_schema
 from config import get_settings
 
 settings = get_settings()
@@ -24,8 +25,7 @@ settings = get_settings()
 
 async def seed():
     engine = create_async_engine(settings.database_url, echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await ensure_schema(engine)
 
     SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

@@ -24,6 +24,7 @@ from shared.auth import get_current_user
 from shared.models import User
 from services.fx_service import FXService
 from services.italy_tax_engine import ItalyTaxEngine, summary_to_csv
+from shared.http import shared_http
 
 router = APIRouter(tags=["Tax"])
 
@@ -102,7 +103,7 @@ def _year(year: int = Query(..., ge=YEAR_MIN, le=YEAR_MAX)) -> int:
 
 
 def _engine(db: AsyncSession) -> ItalyTaxEngine:
-    return ItalyTaxEngine(db, fx=FXService())
+    return ItalyTaxEngine(db, fx=FXService(shared_http()))
 
 
 def _gain(r) -> GainRowResponse:

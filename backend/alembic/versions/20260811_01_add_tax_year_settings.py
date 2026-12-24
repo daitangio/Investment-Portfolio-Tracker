@@ -1,7 +1,7 @@
 """add per-financial-year tax settings
 
 Revision ID: 20260811_01
-Revises:
+Revises: 20260811_00
 Create Date: 2026-08-11
 """
 from typing import Sequence, Union
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision: str = "20260811_01"
-down_revision: Union[str, None] = None
+down_revision: Union[str, None] = "20260811_00"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

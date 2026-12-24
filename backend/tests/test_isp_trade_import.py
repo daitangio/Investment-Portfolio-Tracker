@@ -372,7 +372,7 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_preview_enriches_eur(self):
         import services.isp_trade_import as mod
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         try:
             preview = await mod.preview_trades(DOUBLE_PDF.read_bytes(), account_id="acct-1")
         finally:
@@ -387,7 +387,7 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_preview_marks_duplicates(self):
         import services.isp_trade_import as mod
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         try:
             first = await mod.preview_trades(ETF_PDF.read_bytes(), account_id="acct-1")
             existing = {t.import_hash for t in first.trades}
@@ -400,7 +400,7 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_preview_marks_legacy_ordine_only_hash_as_duplicate(self):
         import services.isp_trade_import as mod
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         try:
             trades = parse_pdf(ETF_PDF.read_bytes())
             legacy = scoped_hash("acct-1", _legacy_import_hash(trades[0].ordine))
@@ -592,7 +592,7 @@ class VenueRecordTests(unittest.IsolatedAsyncioTestCase):
             sede=sede).replace("IT0003128367 ENEL", title)
         account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
         with patch.object(mod, "extract_pdf_pages", lambda _content: [page]), \
-             patch.object(mod, "FXService", lambda: _FakeFX()):
+             patch.object(mod, "FXService", lambda http=None: _FakeFX()):
             preview = await mod.preview_trades(b"", account_id="acct-1")
         db = _FakeDb([[account], [], [asset] if asset else []])
         result = await mod.confirm_trades(
@@ -706,7 +706,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         from shared.models import Account
 
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
         # execute() calls: account validation, existing hashes, confirm's account lookup, confirm's existing hashes, per-asset lookups
         db = _FakeDb([[account], [], [account], [], [], []])
@@ -732,7 +732,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         from shared.models import Account, Transaction
 
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
         fake_user = type("U", (), {"id": "u1"})()
         try:

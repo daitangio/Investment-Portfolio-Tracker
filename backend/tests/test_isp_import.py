@@ -298,7 +298,7 @@ class PreviewAndConfirmTests(unittest.IsolatedAsyncioTestCase):
     async def test_preview_enriches_eur(self):
         import services.isp_portfolio_import as mod
         orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
+        mod.FXService = lambda http=None: _FakeFX()
         try:
             as_of = datetime(2026, 11, 26, tzinfo=timezone.utc)
             preview = await mod.preview_snapshot(SAMPLE.read_bytes(), as_of, account_id="acct-1")
@@ -420,7 +420,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         from routers import isp_import
         fake_user = type("U", (), {"id": "u1"})()
         with (
-            patch("services.isp_portfolio_import.FXService", lambda: _FakeFX()),
+            patch("services.isp_portfolio_import.FXService", lambda http=None: _FakeFX()),
             patch("routers.isp_import.get_owned_account", AsyncMock()),
         ):
             resp = await isp_import.upload_patrimonio(
@@ -451,12 +451,9 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         from routers import isp_import
         from shared.models import Account
 
-        class _FakeHttp:
-            async def aclose(self):
-                pass
-
         class _FakeMD:
-            _http = _FakeHttp()
+            async def close(self):
+                pass
 
             async def resolve_isin_to_ticker(self, isin):
                 return None
@@ -475,7 +472,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         fake_user = type("U", (), {"id": "u1"})()
         # execute() order: Account, existing hashes, Asset lookup, Price check
         db = _FakeDb([[account], [], [], []])
-        with patch("services.market_data_service.MarketDataService", lambda: _FakeMD()):
+        with patch("services.market_data_service.MarketDataService", lambda http=None: _FakeMD()):
             resp = await isp_import.confirm_patrimonio(body=req, current_user=fake_user, db=db)
         self.assertIsInstance(resp, isp_import.IspConfirmResponse)
         self.assertEqual(resp.saved, 1)
@@ -493,7 +490,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         market_data.resolve_isin_to_ticker.return_value = None
         user = type("U", (), {"id": "u1"})()
         content = _make_patrimonio_bytes(UnrecognizedSectionTests.ROWS[:2] + [["Totale Fondi"]])
-        with patch("services.isp_portfolio_import.FXService", lambda: _FakeFX()):
+        with patch("services.isp_portfolio_import.FXService", lambda http=None: _FakeFX()):
             preview = await isp_import.upload_patrimonio(
                 file=_FakeUpload(content, "patrimonio.xlsx"), as_of="2026-11-26", account_id=None,
                 current_user=user, db=_EmptyDb())
@@ -507,7 +504,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         })
         account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
         db = _FakeDb([[account], [], [asset], []])
-        with patch("services.market_data_service.MarketDataService", lambda: market_data):
+        with patch("services.market_data_service.MarketDataService", lambda http=None: market_data):
             resp = await isp_import.confirm_patrimonio(body=body, current_user=user, db=db)
         self.assertEqual(resp.saved, 1)
         return next(o for o in db.added if isinstance(o, Transaction)).raw_data

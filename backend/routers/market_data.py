@@ -11,6 +11,7 @@ from database import get_db
 from shared.models import Asset, User
 from shared.auth import get_current_user
 from services.market_data_service import MarketDataService
+from shared.http import shared_http
 
 router = APIRouter()
 
@@ -27,7 +28,7 @@ async def get_prices(
     current_user: User = Depends(get_current_user),
 ):
     """Get current prices for multiple symbols."""
-    svc = MarketDataService()
+    svc = MarketDataService(shared_http())
     prices = await svc.get_batch_prices(symbols)
     await svc.close()
     return {"prices": prices}
@@ -39,7 +40,7 @@ async def get_price(
     current_user: User = Depends(get_current_user),
 ):
     """Get current price for a single symbol."""
-    svc = MarketDataService()
+    svc = MarketDataService(shared_http())
     price = await svc.get_price(symbol.upper())
     await svc.close()
     return {"symbol": symbol.upper(), "price": price, "currency": "USD"}
@@ -62,7 +63,7 @@ async def get_price_history(
     # Resolve the stored alias (e.g. Yahoo ticker for an ETF ISIN) if this symbol is a known asset
     asset = (await db.execute(select(Asset).where(Asset.symbol == sym))).scalar_one_or_none()
 
-    svc = MarketDataService()
+    svc = MarketDataService(shared_http())
     history = await svc.get_historical_prices(
         sym,
         start,

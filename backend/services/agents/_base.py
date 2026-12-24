@@ -94,7 +94,7 @@ def _gemini_error(resp: httpx.Response) -> str:
     try:
         msg = resp.json().get("error", {}).get("message", "")
         if resp.status_code == 429:
-            return "Gemini free-tier quota exceeded — please wait or enable billing at ai.google.dev"
+            return "Gemini rate limit or free-tier quota exceeded — please wait or enable billing at ai.google.dev"
         if resp.status_code == 503:
             return "Gemini temporarily unavailable — please retry"
         if msg:
@@ -102,6 +102,14 @@ def _gemini_error(resp: httpx.Response) -> str:
     except Exception:
         pass
     return f"Gemini API returned {resp.status_code}"
+
+
+def _openai_error(resp: httpx.Response) -> str:
+    if resp.status_code == 401:
+        return "OpenAI API key invalid — check OPENAI_API_KEY in .env"
+    if resp.status_code == 429:
+        return "OpenAI rate limit or quota exceeded — please retry or check your plan at platform.openai.com"
+    return f"OpenAI API returned {resp.status_code}"
 
 
 def _mistral_error(resp: httpx.Response) -> str:
@@ -528,7 +536,8 @@ async def _run_openai_chat(
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={"model": model, "max_tokens": max_tokens, "messages": msgs},
         )
-        resp.raise_for_status()
+        if not resp.is_success:
+            raise RuntimeError(_openai_error(resp))
     return resp.json()["choices"][0]["message"]["content"]
 
 

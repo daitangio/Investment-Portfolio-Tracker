@@ -44,6 +44,9 @@ class _FakeMarketData:
 
 
 class _FakeFXService:
+    def __init__(self, http=None):
+        pass
+
     @staticmethod
     def _normalize_currency(code):
         c = code.upper()
@@ -244,6 +247,9 @@ class PortfolioCurrencyTests(unittest.IsolatedAsyncioTestCase):
 class _DateAwareFakeFXService:
     """FX service where historical and current USD→EUR rates differ, simulating
     real-world FX drift between acquisition date and today."""
+
+    def __init__(self, http=None):
+        pass
 
     @staticmethod
     def _normalize_currency(code):

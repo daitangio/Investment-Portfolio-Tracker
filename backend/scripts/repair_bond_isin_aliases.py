@@ -84,7 +84,7 @@ async def verify_scheda(market_isin: str) -> str | None:
             return None
         return svc._parse_borsa_last_price(html) or svc._parse_borsa_official_close(html)[0]
     finally:
-        await svc._http.aclose()
+        await svc.close()
 
 
 def main() -> None:

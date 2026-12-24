@@ -27,6 +27,7 @@ from services.market_data_service import MarketDataService
 from services.trading_analysis_service import run_trading_analysis
 from services import news_service, macro_service
 from shared.cache import cache_get, cache_set
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -359,7 +360,7 @@ async def get_watchlist(
     prices: dict[str, float] = {}
     if symbols:
         try:
-            svc = MarketDataService()
+            svc = MarketDataService(shared_http())
             prices = await svc.get_batch_prices(symbols)
             await svc.close()
         except Exception:
@@ -465,7 +466,7 @@ async def analyze_asset(
 
     async def _fetch_price():
         try:
-            svc = MarketDataService()
+            svc = MarketDataService(shared_http())
             if as_of_dt:
                 # Get price at or near the historical date from OHLCV
                 p = await svc.get_price_at_date(sym, as_of_dt)
@@ -481,7 +482,7 @@ async def analyze_asset(
         try:
             from services.portfolio_engine import PortfolioEngine
             from services.market_data_service import MarketDataService as MDS
-            mds = MDS()
+            mds = MDS(shared_http())
             engine = PortfolioEngine(db, mds)
             summary = await engine.get_portfolio_summary(
                 user_id=current_user.id,
@@ -643,7 +644,7 @@ async def generate_signal(
     can_evaluate = due_at <= now
     eval_end = due_at if can_evaluate else now
 
-    svc = MarketDataService()
+    svc = MarketDataService(shared_http())
     try:
         candles = await svc.get_chart_ohlcv(
             symbol=sym,
@@ -839,7 +840,7 @@ async def _check_signal_record(row: SignalCheck, db: AsyncSession) -> dict:
         item["checkMessage"] = f"Not due until {row.due_at.isoformat()}"
         return item
 
-    svc = MarketDataService()
+    svc = MarketDataService(shared_http())
     try:
         future_candles = await svc.get_chart_ohlcv(
             symbol=row.symbol,
@@ -1082,7 +1083,7 @@ async def _fetch_technical_context(symbol: str, as_of: Optional[datetime] = None
     start = end - timedelta(days=110)  # buffer for EMA50/SMA200 warmup
 
     try:
-        svc = MarketDataService()
+        svc = MarketDataService(shared_http())
         data = await svc.get_historical_prices(symbol, start, end)
         await svc.close()
     except Exception as exc:

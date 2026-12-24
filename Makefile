@@ -27,7 +27,7 @@ PIP := ./.venv/bin/pip
 
 .EXPORT_ALL_VARIABLES:
 
-.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases repair-equity-assets push open psql help 
+.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases repair-equity-assets push open psql database_backup database_upgrade help 
 
 ensure-env: ## Create .env from .env.example with random secrets if missing
 	@if [ ! -f "$(ENV_FILE)" ]; then \
@@ -142,8 +142,14 @@ push: ## Commit all changes and push - usage: make push MSG="your message"
 psql: ## Access to database
 	@docker compose exec -ti postgres psql -U invest investment_platform
 
-database_upgrade: ## Upgrade database with alembic
-	cd backend ; PYTHONPATH=. ../.venv/bin/alembic upgrade head
+database_backup: ## Save a database dump in backups/ (works while the backend is stopped)
+	@$(COMPOSE) up -d --wait postgres
+	@umask 077; mkdir -p backups; f=backups/$$(date +%Y%m%d-%H%M%S).sql; \
+	$(COMPOSE) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > $$f.tmp \
+		&& mv $$f.tmp $$f && echo "Saved $$f" || { rm -f $$f.tmp; echo "Backup failed"; exit 1; }
+
+database_upgrade: ## Upgrade the database schema (run make database_backup first)
+	$(COMPOSE) run --rm backend python -m alembic upgrade head
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' Makefile

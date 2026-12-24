@@ -32,6 +32,7 @@ import pandas as pd
 
 from shared.import_hash import scoped_import_hash
 from services.fx_service import FXService, enrich_transaction_with_eur
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -529,7 +530,7 @@ class BankImportService:
     """
 
     def __init__(self, fx_service: Optional[FXService] = None):
-        self._fx = fx_service or FXService()
+        self._fx = fx_service or FXService(shared_http())
         self._owns_fx = fx_service is None
 
     async def import_file(

@@ -11,10 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from config import get_settings
-from database import engine, Base
+from database import engine
 
 # Import routers
 from routers import auth, portfolio, transactions, analytics, advisor, sync, market_data, bank_import, trading, analysis_history, isp_import, tax
+from shared.http import close_shared_http, open_shared_http
+from shared.schema import ensure_schema
 
 logging.basicConfig(level=logging.INFO)
 # httpx logs full request URLs at INFO, and some providers take their token in the URL
@@ -29,14 +31,13 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Investment Intelligence Platform...")
     settings.check_secrets()
 
-    # Create all tables on startup (use Alembic migrations in production)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    logger.info("Database tables initialized.")
+    await ensure_schema(engine)
+    logger.info("Database schema is current.")
+    open_shared_http()
     yield
 
     logger.info("Shutting down...")
+    await close_shared_http()
     await engine.dispose()
 
 

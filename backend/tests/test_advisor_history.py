@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from routers.advisor import (
     ChatRequest,
@@ -207,6 +210,102 @@ class AdvisorChatPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 await service.chat(user=_user(), message="Hello")
         self.assertEqual(db.added[0].messages, [])
         self.assertFalse(db.committed)
+
+
+    async def test_failed_later_message_leaves_stored_messages_unchanged(self):
+        stored = [
+            {"role": "user", "content": "Earlier"},
+            {"role": "assistant", "content": "Earlier answer"},
+        ]
+        conversation = _conversation(messages=[dict(m) for m in stored])
+        db = _FakeDb([[conversation]])
+        with patch("services.agents._base.call_chat_llm", new_callable=AsyncMock) as llm:
+            llm.side_effect = httpx.ReadTimeout("slow")
+            with self.assertRaises(httpx.ReadTimeout):
+                await _service(db).chat(user=_user(), message="Next", session_id=SESSION_ID)
+        self.assertEqual(conversation.messages, stored)
+        self.assertFalse(db.committed)
+
+
+class AdvisorProviderFailureTests(unittest.IsolatedAsyncioTestCase):
+    """Router, service and provider code together; only the network is replaced."""
+
+    KEY = "sk-secret-key-0123456789"
+
+    async def _fail(self, provider, handler=None, key=KEY):
+        """(status, detail) of a chat whose provider request is answered by handler."""
+        from services.agents import _base
+
+        real_client = httpx.AsyncClient
+        keys = {
+            f"{name}_api_key": SecretStr(key)
+            for name in ("gemini", "openai", "mistral", "anthropic")
+        }
+        with (
+            patch("routers.advisor._get_advisor", return_value=_service(_FakeDb())),
+            patch.multiple(_base.settings, **keys),
+            patch.object(
+                _base.httpx, "AsyncClient",
+                lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+            ),
+            self.assertRaises(HTTPException) as raised,
+        ):
+            await router_chat(
+                ChatRequest(message="Hello", provider=provider), current_user=_user(), db=MagicMock()
+            )
+        detail = raised.exception.detail
+        self.assertNotIn(self.KEY, detail)
+        self.assertNotIn("http", detail)
+        return raised.exception.status_code, detail
+
+    async def test_missing_key_and_unknown_provider_are_400(self):
+        for provider, name in (
+            ("gemini", "Gemini"), ("openai", "OpenAI"), ("mistral", "MISTRAL_API_KEY"), ("claude", "Anthropic"),
+        ):
+            with self.subTest(provider=provider):
+                status, detail = await self._fail(provider, key="")
+                self.assertEqual(status, 400)
+                self.assertIn(name, detail)
+        status, detail = await self._fail("nope")
+        self.assertEqual(status, 400)
+        self.assertIn("nope", detail)
+
+    async def test_rate_limit_is_502_and_says_so(self):
+        def handler(request):
+            message = "This request would exceed your rate limit"
+            return httpx.Response(429, json={"message": message, "error": {"message": message}})
+
+        for provider in ("gemini", "openai", "mistral", "claude"):
+            with self.subTest(provider=provider):
+                status, detail = await self._fail(provider, handler)
+                self.assertEqual(status, 502)
+                self.assertIn("rate limit", detail)
+
+    async def test_timeout_is_504_and_failed_connection_502(self):
+        def timeout(request):
+            raise httpx.ReadTimeout(f"{request.url}", request=request)
+
+        def refused(request):
+            raise httpx.ConnectError(f"{request.url}", request=request)
+
+        for provider in ("gemini", "openai", "mistral", "claude"):
+            with self.subTest(provider=provider):
+                status, detail = await self._fail(provider, timeout)
+                self.assertEqual(status, 504)
+                self.assertIn("try again", detail)
+                status, _ = await self._fail(provider, refused)
+                self.assertEqual(status, 502)
+
+    async def test_unexpected_answer_is_502(self):
+        for response in (httpx.Response(200, text="<html>"), httpx.Response(200, json={"candidates": []})):
+            with self.subTest(body=response.text):
+                status, _ = await self._fail("gemini", lambda request: response)
+                self.assertEqual(status, 502)
+
+    async def test_streaming_route_is_gone(self):
+        import main
+
+        self.assertEqual(TestClient(main.app).get("/api/v1/advisor/chat/stream").status_code, 404)
 
 
 class AdvisorChatRouterTests(unittest.IsolatedAsyncioTestCase):

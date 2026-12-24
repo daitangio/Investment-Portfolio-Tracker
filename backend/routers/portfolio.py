@@ -18,6 +18,7 @@ from services.market_data_service import MarketDataService
 from services.analytics_engine import AnalyticsEngine
 from services.fx_service import FXService
 from services.period_utils import cap_period_start_to_earliest_transaction
+from shared.http import shared_http
 
 router = APIRouter()
 ZERO = Decimal("0")
@@ -258,7 +259,7 @@ async def _cash_balance_eur(
 
 
 def _get_engine(db: AsyncSession) -> PortfolioEngine:
-    return PortfolioEngine(db, MarketDataService())
+    return PortfolioEngine(db, MarketDataService(shared_http()))
 
 
 async def _period_dates(
@@ -295,7 +296,7 @@ async def _display_conversion_rate(display_currency: str, as_of: datetime) -> De
     target = FXService._normalize_currency(display_currency)
     if target == "EUR":
         return Decimal("1")
-    fx = FXService()
+    fx = FXService(shared_http())
     try:
         target_to_eur = await fx.get_rate_on_date(target, "EUR", as_of)
         if target_to_eur == Decimal("0"):
@@ -364,7 +365,7 @@ async def _period_income(
     eur_to_display = await _display_conversion_rate(display_currency, end)
     total_eur = ZERO
     income_by_asset: dict[str, Decimal] = {}
-    fx = FXService()
+    fx = FXService(shared_http())
     try:
         for txn in txns:
             amount = await _amount_to_eur(txn, fx)
@@ -387,7 +388,7 @@ async def _period_price_return_by_asset(
     end: datetime,
     market_data: MarketDataService,
 ) -> dict[str, float]:
-    fx = FXService()
+    fx = FXService(shared_http())
     returns: dict[str, float] = {}
     semaphore = asyncio.Semaphore(6)
     try:
@@ -468,7 +469,7 @@ async def _compute_period_metrics(
             price_return_by_asset={},
         )
 
-    market_data = MarketDataService()
+    market_data = MarketDataService(shared_http())
     engine = PortfolioEngine(db, market_data)
 
     start_summary = await engine.get_portfolio_summary(

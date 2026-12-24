@@ -131,10 +131,15 @@ class BorsaItalianaTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(MarketDataService._is_isin("BTC"))
         self.assertFalse(MarketDataService._is_isin(""))
 
+    def _assert_suggested(self, name, segment):
+        segments = MarketDataService.borsa_type_segments(name)
+        self.assertEqual(segments[0], segment)
+        self.assertCountEqual(segments, MarketDataService._BOND_SEGMENTS)
+
     def test_bond_segments_from_name(self):
-        self.assertEqual(MarketDataService.borsa_type_segments("BTP 15OT27 2,70%"), ["btp"])
-        self.assertEqual(MarketDataService.borsa_type_segments("BOT ZC SEP27"), ["bot"])
-        self.assertEqual(MarketDataService.borsa_type_segments("BTP Italia Nv28"), ["btp-italia"])
+        self._assert_suggested("BTP 15OT27 2,70%", "btp")
+        self._assert_suggested("BOT ZC SEP27", "bot")
+        self._assert_suggested("BTP Italia Nv28", "btp-italia")
         self.assertEqual(MarketDataService.borsa_type_segments(None), list(MarketDataService._BOND_SEGMENTS))
 
     def test_parse_last_price_and_official_close(self):

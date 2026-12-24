@@ -96,6 +96,9 @@ class _FakeMarketData:
 
 
 class _FakeFXService:
+    def __init__(self, http=None):
+        pass
+
     @staticmethod
     def _normalize_currency(code):
         return code.upper()

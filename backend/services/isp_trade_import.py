@@ -48,6 +48,7 @@ from services.isp_portfolio_import import (
     parse_it_number,
     scoped_hash,
 )
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -389,7 +390,7 @@ async def preview_trades(
     trades = parse_pdf(file_bytes)
 
     # Collect unique execution dates for FX lookup
-    fx = FXService()
+    fx = FXService(shared_http())
     try:
         fx_cache: dict[str, Decimal] = {}
         for t in trades:

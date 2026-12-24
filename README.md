@@ -96,39 +96,47 @@ The backend does not start while `JWT_SECRET_KEY` or `ENCRYPTION_KEY` is missing
 
 Postgres, Redis and Flower are reachable from this machine only. Set `INFRA_BIND_HOST` to another address to connect from elsewhere; this exposes them to that network.
 
+### Database upgrades
+
+An empty database is set up at the first start. An existing one is never changed silently: when an update needs a newer schema, the backend stops and says so in `make logs-backend`. Then run:
+
+```bash
+make database_backup    # writes backups/<date>-<time>.sql, ignored by git
+make database_upgrade
+make serve
+```
+
+If the message says that no revision is recorded, the tables were created by an older version of the application. Record the revision first, and check the result before starting:
+
+```bash
+make database_backup
+docker compose run --rm backend python -m alembic stamp 20261218_01
+make database_upgrade
+docker compose run --rm backend python -m alembic check
+make serve
+```
+
+Do not stamp a later revision: that would skip the encryption of saved broker credentials. If `check` reports differences, the tables did not match: restore the backup. This **replaces the current database**:
+
+```bash
+docker compose stop backend celery-worker celery-beat
+docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+docker compose exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' < backups/<file>.sql
+```
+
+Backups contain all your financial data. To go back to an older version of the application, run the matching `alembic downgrade` before restoring the old code, for example `docker compose run --rm backend python -m alembic downgrade 20261223_01`.
+
 ### Upgrading: encrypted broker credentials
 
 Broker and exchange credentials used to be stored in plaintext. They are now encrypted with `ENCRYPTION_KEY`, and accounts connected earlier stop syncing until the migration has run.
 
-1. Back up the database outside the repository:
-
-   ```bash
-   docker compose up -d --wait postgres
-   docker compose exec -T postgres pg_dump -U invest investment_platform > ../investiq-backup.sql
-   ```
+1. Back up the database with `make database_backup`.
 
 2. Set `ENCRYPTION_KEY` in `.env` to the output of `openssl rand -hex 32`, and do the same for `JWT_SECRET_KEY` if it is an example value (this logs everyone out). Keep a copy of `ENCRYPTION_KEY` away from the database backups: without it, saved credentials cannot be recovered and accounts must be reconnected.
 
-3. Check the recorded database revision:
+3. Follow [Database upgrades](#database-upgrades), which also encrypts the credentials, and restart with the new port settings.
 
-   ```bash
-   docker compose run --rm backend python -m alembic current
-   ```
-
-   If it shows no revision, the tables were created by the application at startup. Record the revision that matches them before continuing:
-
-   ```bash
-   docker compose run --rm backend python -m alembic stamp 20261218_01
-   ```
-
-4. Encrypt the credentials and restart with the new port settings:
-
-   ```bash
-   docker compose run --rm backend python -m alembic upgrade head
-   make serve
-   ```
-
-5. Sync a connected account to confirm it works. Then replace the API keys at your brokers and delete old database dumps, including the one from step 1: they contain the previous keys in plaintext.
+4. Sync a connected account to confirm it works. Then replace the API keys at your brokers and delete old database dumps, including the one from step 1: they contain the previous keys in plaintext.
 
 To go back, run the downgrade with the same `ENCRYPTION_KEY` **before** restoring the previous code, which cannot read encrypted credentials:
 
@@ -140,7 +148,7 @@ docker compose run --rm backend python -m alembic downgrade 20261218_01
 
 Trade PDFs from Intesa Sanpaolo with an unrecognised trading venue used to turn shares into ETFs. New imports no longer do this; shares already affected need a one-off repair, which uses the type recorded by the portfolio import.
 
-1. Back up the database outside the repository, as in step 1 above.
+1. Back up the database with `make database_backup`.
 
 2. List the affected shares. Nothing is changed:
 
@@ -172,13 +180,7 @@ Advisor conversations are stored server-side and can be reopened from the histor
 
 **Breaking provider behavior:** the AI provider is fixed for each conversation. The provider selector is locked while a saved conversation is active; click **New Chat** to use a different provider. Direct API requests that try to change an existing conversation's provider receive HTTP 409. Conversations that predate provider metadata are backfilled as `mistral`, which may not identify the provider that originally produced their answers.
 
-Back up the database, then apply the migration before running the updated backend against an existing database:
-
-```bash
-docker compose exec -T -w /app backend python -m alembic upgrade head
-```
-
-The migration handles both a missing `advisor_conversations` table and one previously created by startup `create_all`. To roll back the schema change:
+For an existing database, follow [Database upgrades](#database-upgrades). The migration handles both a missing `advisor_conversations` table and one previously created by startup `create_all`. To roll back the schema change:
 
 ```bash
 docker compose exec -T -w /app backend python -m alembic downgrade 20261129_01

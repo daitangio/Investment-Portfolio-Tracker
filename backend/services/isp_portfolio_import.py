@@ -38,6 +38,7 @@ from shared.assets import (
 from shared.import_hash import scoped_import_hash as scoped_hash
 from shared.models import Account, Price, Transaction
 from services.fx_service import FXService
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -362,7 +363,7 @@ async def preview_snapshot(
 ) -> IspPreview:
     snapshot = parse_patrimonio(file_bytes)
 
-    fx = FXService()
+    fx = FXService(shared_http())
     try:
         rate = await fx.get_eur_rate("EUR", as_of)
     finally:

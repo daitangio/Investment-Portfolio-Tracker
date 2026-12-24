@@ -132,6 +132,6 @@ async def _refresh_bond_prices() -> dict:
                 "shares": n_shares, "refused": svc.refused_requests,
             }
     finally:
-        await svc._http.aclose()
+        await svc.close()
         # Each run has its own event loop: pooled connections cannot be reused by the next one
         await engine.dispose()

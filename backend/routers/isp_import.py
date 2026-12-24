@@ -25,6 +25,7 @@ from services.isp_portfolio_import import (
     confirm_snapshot,
     preview_snapshot,
 )
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["isp-import"])
@@ -201,7 +202,7 @@ async def confirm_patrimonio(
 
     from services.market_data_service import MarketDataService
 
-    market_data = MarketDataService()
+    market_data = MarketDataService(shared_http())
     try:
         result = await confirm_snapshot(
             db, current_user.id, body.account_id, preview, as_of_dt, approved, market_data=market_data
@@ -209,7 +210,7 @@ async def confirm_patrimonio(
     except LookupError:
         raise HTTPException(status_code=404, detail="Account not found")
     finally:
-        await market_data._http.aclose()
+        await market_data.close()
 
     return IspConfirmResponse(
         saved=result["saved"],

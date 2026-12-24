@@ -45,6 +45,7 @@ private/
 
 # Pre-migration DB backups (contain real financial + credential data)
 /pre_eur_rebase_*.sql
+/backups/
 
 # Local data samples
 samples/

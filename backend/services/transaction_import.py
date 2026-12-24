@@ -38,6 +38,7 @@ from shared.assets import get_or_create_asset
 from shared.import_hash import scoped_import_hash
 from shared.models import Account, Transaction
 from services.fx_service import FXService
+from shared.http import shared_http
 
 logger = logging.getLogger(__name__)
 
@@ -385,7 +386,7 @@ class TransactionImporter:
 
     def __init__(self, db: AsyncSession):
         self.db = db
-        self._fx = FXService()
+        self._fx = FXService(shared_http())
 
     _scoped_import_hash = staticmethod(scoped_import_hash)
 

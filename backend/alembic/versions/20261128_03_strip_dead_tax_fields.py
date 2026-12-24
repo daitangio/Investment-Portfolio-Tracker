@@ -23,8 +23,8 @@ def upgrade() -> None:
     op.drop_column("accounts", "is_taxable")
     op.drop_column("transactions", "franking_pct")
     op.drop_column("transactions", "franking_credit")
-    op.drop_index("ix_tax_year_settings_user_id", table_name="tax_year_settings")
-    op.drop_table("tax_year_settings")
+    # 20261128_01 already drops it; databases may have recreated it at startup
+    op.execute("DROP TABLE IF EXISTS tax_year_settings")
 
 
 def downgrade() -> None:
