@@ -70,6 +70,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       AI_ADVISOR_DEBUG: ${AI_ADVISOR_DEBUG:-false}
+      PYTHONPATH: /app  # tasks import backend modules when they run
     volumes:
       - ./backend:/app
     depends_on:

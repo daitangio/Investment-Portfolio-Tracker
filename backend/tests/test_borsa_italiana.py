@@ -664,5 +664,35 @@ class RefreshBondPricesDateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.currency, "EUR")
 
 
+class RefreshBondPricesEventLoopTests(unittest.TestCase):
+    """Celery runs every task in a new event loop within the same worker process."""
+
+    def test_second_run_does_not_reuse_connections_of_a_closed_loop(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from workers.tasks.market_data_tasks import refresh_bond_prices
+
+        pool = []  # loop that opened the pooled connection, as asyncpg binds it
+
+        class _LoopBoundSession(_RefreshSession):
+            async def execute(self, stmt):
+                loop = asyncio.get_running_loop()
+                if not pool:
+                    pool.append(loop)
+                if pool[0] is not loop:
+                    raise RuntimeError("Event loop is closed")
+                return _RefreshResult([])
+
+        class _Engine:
+            async def dispose(self):
+                pool.clear()
+
+        with patch("database.AsyncSessionLocal", side_effect=lambda: _LoopBoundSession([])), \
+             patch("database.engine", _Engine()):
+            self.assertEqual(refresh_bond_prices()["status"], "ok")
+            self.assertEqual(refresh_bond_prices()["status"], "ok")
+
+
 if __name__ == "__main__":
     unittest.main()

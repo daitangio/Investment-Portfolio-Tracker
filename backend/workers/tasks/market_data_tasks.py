@@ -40,7 +40,7 @@ async def _refresh_bond_prices() -> dict:
 
     from sqlalchemy import select
 
-    from database import AsyncSessionLocal
+    from database import AsyncSessionLocal, engine
     from shared.models import Asset, Price
     from services.market_data_service import MarketDataService
 
@@ -114,3 +114,5 @@ async def _refresh_bond_prices() -> dict:
             }
     finally:
         await svc._http.aclose()
+        # Each run has its own event loop: pooled connections cannot be reused by the next one
+        await engine.dispose()
