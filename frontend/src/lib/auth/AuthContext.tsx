@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const resp = await api.post("/auth/login", { email, password });
-    const { access_token, user_id, email: userEmail } = resp.data;
+    const { access_token } = resp.data;
     setAuthToken(access_token);
     setToken(access_token);
     // Fetch full profile

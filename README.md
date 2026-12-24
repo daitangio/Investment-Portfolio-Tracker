@@ -76,6 +76,7 @@ make clean-rebuild # full no-cache rebuild
 make logs          # follow container logs
 make stop          # stop services
 make dev-local     # run backend and frontend locally against Docker Postgres/Redis
+make lint          # check the frontend source for likely bugs (needs make install)
 ```
 
 After an update that changes the frontend packages (`frontend/package-lock.json`), run `make clean-rebuild`. `make rebuild` is not enough: the installed packages live in a Docker volume, which keeps the old versions. Your database is not affected.
@@ -115,7 +116,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://invest:investpass@localhost:15432/investi
 
 Adjust user, password and port to your `.env`. The tests erase this database, so they refuse any name that does not end in `_test`.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs all backend tests, the migration checks, and the frontend build, type check and vulnerability check (`npm audit`, high and critical only) on every pull request and every push to `main`. It needs no secrets. Dependabot (`.github/dependabot.yml`) proposes frontend package updates every week.
+GitHub Actions (`.github/workflows/ci.yml`) runs all backend tests, the migration checks, and the frontend lint, build, type check and vulnerability check (`npm audit`, high and critical only) on every pull request and every push to `main`. It needs no secrets. Dependabot (`.github/dependabot.yml`) proposes frontend package updates every week.
 
 ### Database upgrades
 

@@ -26,7 +26,7 @@ PIP := ./.venv/bin/pip
 
 .EXPORT_ALL_VARIABLES:
 
-.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases repair-equity-assets push open psql database_backup database_upgrade help 
+.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check lint test repair-etf-tickers repair-bond-isin-aliases repair-equity-assets push open psql database_backup database_upgrade help 
 
 ensure-env: ## Create .env from .env.example with random secrets if missing
 	@if [ ! -f "$(ENV_FILE)" ]; then \
@@ -109,6 +109,9 @@ dev-local: ensure-env infra ## Run backend and frontend locally from one command
 
 type-check: ## Run frontend type-check
 	npm --prefix frontend run type-check
+
+lint: ## Check the frontend source for likely bugs
+	npm --prefix frontend run lint
 
 test: ## Run backend tests inside local .venv
 	cd backend && $(BACKEND_PYTHON) -m pytest tests -q

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import {
   useAdvisorChat,
   useAdvisorSessions,
@@ -76,8 +76,11 @@ export default function AdvisorPage() {
   const activeProvider = activeSessionId
     ? activeSession?.provider ?? messagesQuery.data?.provider
     : newProvider;
-  const savedMessages = activeSessionId ? messagesQuery.data?.messages ?? [] : [];
-  const messages = pendingUserMessage ? [...savedMessages, pendingUserMessage] : savedMessages;
+  const savedMessages = activeSessionId ? messagesQuery.data?.messages : undefined;
+  const messages = useMemo(
+    () => [...(savedMessages ?? []), ...(pendingUserMessage ? [pendingUserMessage] : [])],
+    [savedMessages, pendingUserMessage],
+  );
   const displayError = error ?? (sessionsQuery.error
     ? errorDetail(sessionsQuery.error)
     : messagesQuery.error

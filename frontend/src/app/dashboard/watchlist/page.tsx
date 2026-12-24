@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Star, Trash2, BarChart2, TrendingUp, TrendingDown } from "lucide-react";
+import { Star, Trash2, BarChart2 } from "lucide-react";
 import {
   useWatchlist,
   useRemoveFromWatchlist,

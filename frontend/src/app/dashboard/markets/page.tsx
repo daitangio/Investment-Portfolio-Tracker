@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { TrendingUp, TrendingDown, Star, Search, RefreshCw, X, Plus } from "lucide-react";
+import { Star, Search, RefreshCw, X, Plus } from "lucide-react";
 import {
   useMarkets,
   useAddToWatchlist,
@@ -230,7 +230,7 @@ export default function MarketsPage() {
 
   const allSymbols = new Set(allAssets.map((a) => a.symbol));
 
-  const handleWatch = useCallback((asset: MarketAsset) => {
+  const handleWatch = (asset: MarketAsset) => {
     if (watchSymbols.has(asset.symbol)) return;
     addToWatchlist.mutate({
       symbol: asset.symbol,
@@ -240,7 +240,7 @@ export default function MarketsPage() {
       coingecko_id: asset.coingecko_id ?? undefined,
       image_url: asset.image ?? undefined,
     });
-  }, [watchSymbols, addToWatchlist]);
+  };
 
   const handleAnalyze = useCallback((asset: { symbol: string; name: string; asset_class: string; exchange?: string | null; coingecko_id?: string | null }) => {
     const params = new URLSearchParams({
@@ -252,7 +252,7 @@ export default function MarketsPage() {
     router.push(`/dashboard/analysis/${asset.symbol}?${params}`);
   }, [router]);
 
-  const handleAddFromSearch = useCallback((result: SearchResult) => {
+  const handleAddFromSearch = (result: SearchResult) => {
     if (allSymbols.has(result.symbol)) return;
     const asset: MarketAsset = {
       symbol: result.symbol,
@@ -271,7 +271,7 @@ export default function MarketsPage() {
     setShowDropdown(false);
     // Switch to the right tab
     setTab(result.asset_class === "CRYPTO" ? "crypto" : "equities");
-  }, [allSymbols]);
+  };
 
   const handleRemoveCustom = useCallback((symbol: string) => {
     setCustomAssets((prev) => prev.filter((a) => a.symbol !== symbol));

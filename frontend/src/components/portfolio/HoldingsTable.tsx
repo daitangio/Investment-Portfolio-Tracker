@@ -12,7 +12,6 @@ import {
 import { formatCurrency } from "@/lib/utils/formatters";
 import {
   useHoldingTransactions,
-  HoldingTransaction,
 } from "@/lib/hooks/usePortfolio";
 
 export interface Holding {
@@ -218,6 +217,8 @@ function ExpandedDetail({ symbol, origCcy, colSpan }: { symbol: string; origCcy:
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────
+const STABLECOINS = new Set(["USDT", "USDC", "DAI", "BUSD"]);
+
 export function HoldingsTable({
   holdings,
   loading = false,
@@ -243,7 +244,6 @@ export function HoldingsTable({
     setExpandedSymbol((prev) => (prev === symbol ? null : symbol));
   };
 
-  const STABLECOINS = new Set(["USDT", "USDC", "DAI", "BUSD"]);
   const filtered = useMemo(() => {
     return holdings.filter((h) => {
       if (STABLECOINS.has(h.symbol.toUpperCase())) return true;

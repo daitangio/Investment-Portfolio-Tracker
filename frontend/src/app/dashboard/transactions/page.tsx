@@ -973,7 +973,7 @@ function AccountCard({
     }
   };
 
-  const usePayoutProjection = (projection: PayoutProjection) => {
+  const applyPayoutProjection = (projection: PayoutProjection) => {
     setManualForm({
       transacted_at: projection.next_date,
       transaction_type: projection.transaction_type,
@@ -1250,7 +1250,7 @@ function AccountCard({
                   <button
                     key={`${projection.symbol}-${projection.next_date}`}
                     type="button"
-                    onClick={() => usePayoutProjection(projection)}
+                    onClick={() => applyPayoutProjection(projection)}
                     className="rounded-lg border border-gray-700 bg-gray-900/60 px-2.5 py-1.5 text-left text-xs text-gray-300 hover:border-blue-500/50 hover:bg-blue-500/10 transition-colors"
                     title="Prefill the form. You can edit all fields before saving."
                   >

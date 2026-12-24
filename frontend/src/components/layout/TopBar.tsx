@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Bell, Search, RefreshCw, Check, AlertCircle } from "lucide-react";
 import { usePortfolioSummary } from "@/lib/hooks/usePortfolio";
 import { formatCurrency } from "@/lib/utils/formatters";
@@ -86,7 +86,7 @@ export function TopBar() {
         setPhase("idle");
         setStatusMsg("");
       }, hasErrors ? 5000 : 4000);
-    } catch (e) {
+    } catch {
       setStatusMsg("Refresh complete (some data failed to update)");
       setPhase("error");
       dismissTimer.current = setTimeout(() => {

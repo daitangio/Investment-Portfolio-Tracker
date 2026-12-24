@@ -36,6 +36,7 @@ make install        # create repo-root .venv with backend deps + npm install fro
 
 make test           # backend tests: cd backend && ../.venv/bin/python -m pytest tests -q
 make type-check     # frontend: tsc --noEmit
+make lint           # frontend: oxlint, any finding fails (rules in frontend/.oxlintrc.json)
 make database_backup   # dump the database to backups/ (git-ignored)
 make database_upgrade  # apply migrations in a one-off container
 make push MSG="..." # git pull --rebase, add -A, commit, push (repo convention for committing)
@@ -47,7 +48,7 @@ Run a single backend test:
 cd backend && ../.venv/bin/python -m pytest tests/test_portfolio_currency.py::TestClassName::test_name -q
 ```
 
-Backend tests are plain `unittest` + `unittest.mock` with fake DB session objects (`_FakeDb` etc. inline in test files) — they need no live database. The exception is `tests/test_api_database.py` (login and data ownership over HTTP): it runs only when `TEST_DATABASE_URL` names a database ending in `_test`, which it erases (see Tests in `README.md`). New endpoints that return or change user data belong there. CI (`.github/workflows/ci.yml`) runs everything, plus `alembic upgrade head`, `alembic check`, and the frontend build, type check and `npm audit --audit-level=high`. Dependabot proposes npm updates weekly. Seed scripts in `scripts/` and `backend/scripts/` populate dev data.
+Backend tests are plain `unittest` + `unittest.mock` with fake DB session objects (`_FakeDb` etc. inline in test files) — they need no live database. The exception is `tests/test_api_database.py` (login and data ownership over HTTP): it runs only when `TEST_DATABASE_URL` names a database ending in `_test`, which it erases (see Tests in `README.md`). New endpoints that return or change user data belong there. CI (`.github/workflows/ci.yml`) runs everything, plus `alembic upgrade head`, `alembic check`, and the frontend lint, build, type check and `npm audit --audit-level=high`. Dependabot proposes npm updates weekly. Seed scripts in `scripts/` and `backend/scripts/` populate dev data.
 
 Local ports: frontend 3000, backend 8010 (API docs at `http://localhost:8010/docs`), Postgres 15432, Redis 16379, Flower 5555. Container-to-container traffic uses standard internal ports; the host ports only avoid clashes.
 
