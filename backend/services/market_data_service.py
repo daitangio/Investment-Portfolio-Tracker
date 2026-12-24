@@ -6,11 +6,13 @@ Redis caching and automatic fallback chain.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from datetime import datetime, timezone, timedelta, date
 from decimal import Decimal
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -28,6 +30,7 @@ class MarketDataService:
 
     Price priority chain:
       Equities: Polygon → Yahoo Finance → Alpha Vantage
+      Italian shares (ISIN): Borsa Italiana share page → Polygon → Yahoo → stored Price row
       Crypto:   CoinGecko → CoinMarketCap
       Bonds (ISIN): Borsa Italiana MOT → Yahoo → stored Price row
     """
@@ -92,6 +95,15 @@ class MarketDataService:
     @classmethod
     def _is_isin(cls, symbol: str) -> bool:
         return bool(symbol) and bool(cls._ISIN_RE.match(symbol))
+
+    @classmethod
+    def is_italian_share(cls, symbol: Optional[str], currency: Optional[str], asset_class: Optional[str]) -> bool:
+        """EUR shares keyed by an Italian ISIN, priced on Borsa Italiana per share."""
+        sym = (symbol or "").upper()
+        return (
+            asset_class == "EQUITY" and (currency or "").upper() == "EUR"
+            and sym.startswith("IT") and cls._is_isin(sym)
+        )
 
     @classmethod
     def _market_isin(cls, isin: Optional[str]) -> Optional[str]:
@@ -208,7 +220,7 @@ class MarketDataService:
         `ticker` is the asset's resolved provider alias (e.g. Yahoo ticker for an ETF ISIN).
         """
         cache_suffix = ":AX" if currency.upper() == "AUD" else ""
-        cache_key = f"market:history:{symbol}{cache_suffix}:{start_date.date()}:{end_date.date()}"
+        cache_key = f"market:history:{symbol}{cache_suffix}:{start_date.date()}:{end_date.date()}:{asset_class or ''}"
         cached = await cache_get(cache_key)
         if cached is not None:
             return cached
@@ -290,6 +302,10 @@ class MarketDataService:
         self, symbol: str, currency: str = "USD", asset_class: Optional[str] = None, ticker: Optional[str] = None
     ) -> Optional[float]:
         """Polygon → Yahoo Finance fallback. Currency hint for exchange resolution."""
+        if self.is_italian_share(symbol, currency, asset_class):
+            price = await self._borsa_share_spot(symbol)
+            if price is not None:
+                return price
         # ETF/ETC ISINs: Borsa Italiana ETFPlus scheda page (ISIN-keyed, EUR per share)
         if asset_class in ("ETF", "ETC", None) and self._is_isin(symbol):
             price = await self._borsa_etf_spot(symbol)
@@ -457,13 +473,34 @@ class MarketDataService:
         m = re.search(r'Closing Price</strong>.{0,120}?t-text -right">\s*([\d]+(?:[.,][\d]+)?)\s*</span>', html, re.S)
         return cls._parse_it_float(m.group(1)) if m else None
 
+    # Set by the daily refresh: a request refused as too frequent (HTTP 429) is
+    # retried once after a wait. Live pricing never waits.
+    retry_refused: bool = False
+    refused_requests: int = 0  # 429 answers seen by this instance
+
+    async def _borsa_get(self, url: str, isin: str, **kwargs) -> httpx.Response:
+        resp = await self._http.get(url, **kwargs)
+        if resp.status_code != 429:
+            return resp
+        self.refused_requests += 1
+        if self.retry_refused:
+            retry_after = resp.headers.get("Retry-After", "")
+            await asyncio.sleep(min(int(retry_after), 30) if retry_after.isdecimal() else 5)
+            resp = await self._http.get(url, **kwargs)
+            if resp.status_code == 429:
+                self.refused_requests += 1
+                logger.warning(f"Borsa Italiana refused {isin} twice (HTTP 429)")
+        return resp
+
     async def _borsa_italiana_page(self, isin: str, segment: str) -> Optional[str]:
         if segment == "etf":
             url = f"{self._BORSA_BASE}/borsa/etf/scheda/{isin}-ETFP.html?lang=en"
+        elif segment == "share":
+            url = f"{self._BORSA_BASE}/borsa/azioni/scheda/{isin}-MTAA.html?lang=en"
         else:
             url = f"{self._BORSA_BASE}/borsa/obbligazioni/mot/{segment}/scheda/{isin}-MOTX.html?lang=en"
         try:
-            resp = await self._http.get(url, headers=self._UA)
+            resp = await self._borsa_get(url, isin, headers=self._UA)
         except Exception as e:
             logger.debug(f"Borsa Italiana {isin} ({segment}): {e}")
             return None
@@ -560,8 +597,8 @@ class MarketDataService:
         if self._grafici_token and now - self._grafici_token_at < self._GRAFICI_TOKEN_TTL:
             return self._grafici_token
         try:
-            resp = await self._http.get(
-                f"{self._GRAFICI_BASE}/summary-chart/{isin}-MOTX",
+            resp = await self._borsa_get(
+                f"{self._GRAFICI_BASE}/summary-chart/{isin}-MOTX", isin,
                 headers=self._UA, params={"lang": "en"},
             )
         except Exception as e:
@@ -586,7 +623,7 @@ class MarketDataService:
         url = f"{self._GRAFICI_BASE}/api/instruments/{isin},XMIL,ISIN/history/period"
         headers = {**self._UA, "Authorization": f"Bearer {token}"}
         try:
-            resp = await self._http.get(url, headers=headers, params={"period": "MAX"})
+            resp = await self._borsa_get(url, isin, headers=headers, params={"period": "MAX"})
         except Exception as e:
             logger.debug(f"grafici history {isin}: {e}")
             return None
@@ -632,12 +669,15 @@ class MarketDataService:
             })
         return rows
 
-    async def _borsa_italiana_history(self, isin: str, start: datetime, end: datetime) -> list[dict]:
-        """Daily OHLCV history for a bond ISIN from the Borsa Italiana chart API
-        (grafici.borsaitaliana.it), normalized to EUR per EUR of nominal exactly
-        like spot prices. Dual-ISIN placement ISINs resolve to their market ISIN
-        (_market_isin) before fetching. Any failure → [] and the caller falls
-        through to btpfacile / Yahoo / Polygon."""
+    async def _borsa_italiana_history(
+        self, isin: str, start: datetime, end: datetime, asset_class: str = "BOND"
+    ) -> list[dict]:
+        """Daily OHLCV history for a bond or share ISIN from the Borsa Italiana
+        chart API (grafici.borsaitaliana.it). Bonds are normalized to EUR per EUR
+        of nominal exactly like spot prices, shares stay per unit. Dual-ISIN
+        placement ISINs resolve to their market ISIN (_market_isin) before
+        fetching. Any failure → [] and the caller falls through to the next
+        provider."""
         market = self._market_isin((isin or "").upper())
         if not market:
             return []
@@ -645,7 +685,31 @@ class MarketDataService:
         if not data:
             return []
         rows = self._parse_grafici_history(data, start, end)
-        return self._normalize_history_rows(rows, "BOND", isin)
+        return self._normalize_history_rows(rows, asset_class, isin)
+
+    # ─── Borsa Italiana shares (Euronext Milan, priced by ISIN) ───────────
+
+    async def _borsa_share_spot(self, isin: str) -> Optional[float]:
+        """Last-trade price in EUR per share. ISINs without a share page answer
+        with a redirect, which is not followed."""
+        html = await self._borsa_italiana_page(isin.upper(), "share")
+        return (self._parse_borsa_last_price(html) or None) if html else None
+
+    async def borsa_share_official_close(
+        self, isin: str, now: Optional[datetime] = None
+    ) -> Optional[tuple[float, datetime]]:
+        """Newest daily close in EUR per share + its trading day, from the chart
+        API: the share page has no dated close. Today counts from 18:00 Italian
+        time, when the closing auction is over."""
+        rome = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Europe/Rome"))
+        last_day = rome.date() if rome.hour >= 18 else rome.date() - timedelta(days=1)
+        end = datetime(last_day.year, last_day.month, last_day.day, tzinfo=timezone.utc)
+        rows = await self._borsa_italiana_history(isin, end - timedelta(days=14), end, "EQUITY")
+        rows = [r for r in rows if r["close"]]
+        if not rows:
+            return None
+        newest = max(rows, key=lambda r: r["date"])
+        return newest["close"], datetime.fromisoformat(newest["date"]).replace(tzinfo=timezone.utc)
 
     # ─── btpfacile.it (BTP fallback provider) ─────────────────────────────
 
@@ -938,6 +1002,10 @@ class MarketDataService:
         btpfacile embedded series (add-btpfacile-btp-fallback), with
         Polygon/Yahoo only as fallback — those have no MOT bond series."""
         lookup = ticker or symbol
+        if self.is_italian_share(symbol, currency, asset_class):
+            rows = await self._borsa_italiana_history(symbol, start, end, "EQUITY")
+            if rows:
+                return rows
         if asset_class == "BOND" or (asset_class is None and self._is_isin(symbol)):
             rows = await self._borsa_italiana_history(symbol, start, end)
             if rows:

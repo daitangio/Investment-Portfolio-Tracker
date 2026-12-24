@@ -364,9 +364,14 @@ class AnalyticsEngine:
         async def fetch_symbol_prices(sym: str) -> tuple[str, list[dict]]:
             try:
                 async with semaphore:
-                    sym_ccy = FXService._normalize_currency(holdings_by_symbol[sym].original_currency or "USD")
+                    holding = holdings_by_symbol[sym]
+                    sym_ccy = FXService._normalize_currency(holding.original_currency or "USD")
                     prices = await self.market_data.get_historical_prices(
-                        sym, start, end, currency=sym_ccy, ticker=holdings_by_symbol[sym].polygon_ticker
+                        sym, start, end, currency=sym_ccy, ticker=holding.polygon_ticker,
+                        # Without a class an ISIN gets the bond conversion, which divides only
+                        # values >= 10: harmless here for funds (series are rebased), not for
+                        # a share trading around 10.
+                        asset_class="EQUITY" if holding.asset_class == "EQUITY" else None,
                     )
                     if not prices:
                         logger.warning(f"No historical prices returned for {sym}")

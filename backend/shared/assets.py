@@ -40,6 +40,15 @@ def is_etc_description(description: Optional[str]) -> bool:
     return bool(ETC_NAME_RE.search(description))
 
 
+def guess_asset_class(isin: Optional[str], description: Optional[str]) -> str:
+    """Class of a non-bond instrument when neither the trading venue nor the
+    sheet section names it: Italian ISINs are shares, any other ISIN is an ETF
+    or ETC. Callers must mark the result as a guess (class_is_guess)."""
+    if (isin or "").strip().upper().startswith("IT"):
+        return "EQUITY"
+    return "ETC" if is_etc_description(description) else "ETF"
+
+
 async def get_or_create_asset(
     db: AsyncSession,
     symbol: str,
@@ -83,12 +92,15 @@ async def get_or_create_asset_by_isin(
     currency: str = "EUR",
     exchange: Optional[str] = None,
     is_government_bond: Optional[bool] = None,
+    class_is_guess: bool = False,
 ) -> Asset:
     """
     Instruments imported from Intesa Sanpaolo are identified by ISIN: the ISIN
     becomes the symbol (it fits String(20)) and is also stored in Asset.isin.
     When is_government_bond is given for a BOND, the flag is set on the asset
     (a fresh import is authoritative for the gov-bond classification too).
+    A guessed class (class_is_guess) is used for a new asset only: it never
+    changes the class or exchange of an existing one.
     """
     isin = isin.upper().strip()
     query = (
@@ -110,7 +122,7 @@ async def get_or_create_asset_by_isin(
         )
         db.add(asset)
         await db.flush()
-    else:
+    elif not class_is_guess:
         # A fresh import is authoritative for the ISIN-keyed instrument's class
         # and venue: an equity first stored as ETF/ETFPLUS must become EQUITY/MTA
         # on re-import, not keep the stale classification.

@@ -46,6 +46,7 @@ class IspHoldingResponse(BaseModel):
     price_per_unit_eur: Optional[float]
     market_value_eur: Optional[float]
     duplicate: bool = False
+    class_is_guess: bool = False
 
 
 class IspPreviewResponse(BaseModel):
@@ -150,6 +151,7 @@ async def upload_patrimonio(
                 price_per_unit_eur=float(h.price_per_unit_eur) if h.price_per_unit_eur is not None else None,
                 market_value_eur=float(h.market_value_eur) if h.market_value_eur is not None else None,
                 duplicate=h.duplicate,
+                class_is_guess=h.class_is_guess,
             )
             for h in preview.holdings
         ],
@@ -185,6 +187,7 @@ async def confirm_patrimonio(
                 price_per_unit_eur=Decimal(str(h.price_per_unit_eur)) if h.price_per_unit_eur is not None else None,
                 market_value_eur=Decimal(str(h.market_value_eur)) if h.market_value_eur is not None else None,
                 duplicate=h.duplicate,
+                class_is_guess=h.class_is_guess,
             )
             for h in body.holdings
         ],

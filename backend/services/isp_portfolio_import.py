@@ -29,7 +29,12 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.assets import get_or_create_asset_by_isin, is_etc_description, is_government_bond_name
+from shared.assets import (
+    get_or_create_asset_by_isin,
+    guess_asset_class,
+    is_etc_description,
+    is_government_bond_name,
+)
 from shared.import_hash import scoped_import_hash as scoped_hash
 from shared.models import Account, Price, Transaction
 from services.fx_service import FXService
@@ -147,6 +152,7 @@ class IspHolding:
     quote_time: Optional[str]
     raw: dict
     import_hash: str = ""
+    class_is_guess: bool = False      # section not recognized, class inferred from the ISIN
 
 
 @dataclass
@@ -173,6 +179,7 @@ class IspPreviewHolding:
     price_per_unit_eur: Optional[Decimal] = None
     market_value_eur: Optional[Decimal] = None
     duplicate: bool = False
+    class_is_guess: bool = False
 
 
 @dataclass
@@ -298,7 +305,11 @@ def _parse_holding_row(row: list, desc: str, isin: str, section: Optional[str] =
     section_class = _section_asset_class(section)
     if section_class == "BOND":
         is_bond = True
-    asset_class = section_class or ("BOND" if is_bond else "ETF")
+    class_is_guess = section_class is None and not is_bond
+    if class_is_guess:
+        asset_class = guess_asset_class(isin, desc)
+    else:
+        asset_class = section_class or "BOND"
     # ETC/ETN (e.g. INVESCO PHYSICAL GOLD) trade on ETFPlus like ETFs but are
     # physically-backed commodities/notes — keep them in their own class so
     # the allocation pie can show them separately.
@@ -333,6 +344,7 @@ def _parse_holding_row(row: list, desc: str, isin: str, section: Optional[str] =
         quote_time=_cell(row, COL_TIME) or None,
         raw=raw,
         import_hash=import_hash,
+        class_is_guess=class_is_guess,
     )
 
 
@@ -380,6 +392,7 @@ async def preview_snapshot(
             price_per_unit_eur=(h.price_per_unit * rate).quantize(Decimal("0.000001")) if h.price_per_unit is not None else None,
             market_value_eur=(mv * rate).quantize(Decimal("0.01")),
             duplicate=dup,
+            class_is_guess=h.class_is_guess,
         ))
 
     ch = cash_import_hash(snapshot.cash_eur, as_of)
@@ -468,6 +481,7 @@ async def confirm_snapshot(
             currency="EUR",
             exchange=exchange_for_asset_class(h.asset_class),
             is_government_bond=is_government_bond_name(h.description),
+            class_is_guess=h.class_is_guess,
         )
         # ETFs/equities: resolve the ISIN to a Yahoo ticker once so live pricing works
         if market_data is not None and h.asset_class != "BOND" and not asset.polygon_ticker:
@@ -494,7 +508,12 @@ async def confirm_snapshot(
             institution=INSTITUTION,
             import_hash=h.import_hash,
             notes=h.description,
-            raw_data={"isin": h.isin, "asset_class": h.asset_class, "description": h.description},
+            raw_data={
+                "isin": h.isin,
+                "asset_class": h.asset_class,
+                "class_is_guess": h.class_is_guess,
+                "description": h.description,
+            },
         )
         db.add(txn)
         await db.flush()

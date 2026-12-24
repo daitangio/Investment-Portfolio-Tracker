@@ -201,6 +201,39 @@ class EtcClassificationTests(unittest.TestCase):
         self.assertEqual(etf.price_per_unit, Decimal("39.274983"))
 
 
+class UnrecognizedSectionTests(unittest.TestCase):
+    """Without a recognized section total the class is evidence of a bond
+    (fiscal value, name) or a guess from the ISIN, marked as such."""
+
+    ROWS = [
+        HEADER,
+        ["ENEL", "IT0003128367", "1.000", "6,245266 €", "9,362 €", "-0,57 %", "11.18.01", "49,91%", "3.116,73", "6.245,27", "9.362,00"],
+        ["ISHARES CORE MSCI EU", "IE00B1YZSC51", "295", "39,274983 €", "41,49 €", "5,61 %", "11.18.02", "", "0,00", "11.586,12", "12.239,55"],
+        ["INVESCO PHYSICAL GOLD", "IE00B4NDSA12", "12", "95,12 €", "101,40 €", "6,62 %", "11.18.02", "", "0,00", "1.141,44", "1.216,80"],
+        ["ACME 4% 2030", "XS1234567890", "10.000", "101,039081 €", "99,55 €", "0,02 %", "11.13.02", "1,22%", "243,85", "10.103,91", "9.955,00"],
+        ["BTP 15OT27 2,70%", "IT0005622128", "10.000", "101,039081 €", "99,55 €", "0,02 %", "11.13.02", "1,22%", "243,85", "", "9.955,00"],
+    ]
+
+    def _classes(self, rows):
+        return {h.isin: (h.asset_class, h.class_is_guess)
+                for h in parse_patrimonio(_make_patrimonio_bytes(rows)).holdings}
+
+    def test_class_and_guess_mark(self):
+        expected = {
+            "IT0003128367": ("EQUITY", True),
+            "IE00B1YZSC51": ("ETF", True),
+            "IE00B4NDSA12": ("ETC", True),
+            "XS1234567890": ("BOND", False),
+            "IT0005622128": ("BOND", False),
+        }
+        self.assertEqual(self._classes(self.ROWS + [["Totale Fondi"]]), expected)
+        self.assertEqual(self._classes(self.ROWS), expected)  # no section total at all
+
+    def test_recognized_section_is_not_a_guess(self):
+        for rows in (SectionClassificationTests.ROWS, EtcClassificationTests.ROWS):
+            self.assertFalse(any(guess for _cls, guess in self._classes(rows).values()))
+
+
 class HashTests(unittest.TestCase):
     def test_scoped_hash_stable_per_account_distinct_across(self):
         a = scoped_hash("acct-1", "legacy")
@@ -449,6 +482,51 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.skipped_duplicates, 0)
         self.assertEqual(resp.deleted_stale, 0)
 
+
+    async def _upload_then_confirm(self, asset, drop_mark=False):
+        """The browser's round trip for one ENEL row under an unknown section."""
+        from unittest.mock import AsyncMock, patch
+        from routers import isp_import
+        from shared.models import Account, Transaction
+
+        market_data = AsyncMock()
+        market_data.resolve_isin_to_ticker.return_value = None
+        user = type("U", (), {"id": "u1"})()
+        content = _make_patrimonio_bytes(UnrecognizedSectionTests.ROWS[:2] + [["Totale Fondi"]])
+        with patch("services.isp_portfolio_import.FXService", lambda: _FakeFX()):
+            preview = await isp_import.upload_patrimonio(
+                file=_FakeUpload(content, "patrimonio.xlsx"), as_of="2026-11-26", account_id=None,
+                current_user=user, db=_EmptyDb())
+        holding = preview.model_dump(mode="json")["holdings"][0]
+        self.assertEqual((holding["asset_class"], holding["class_is_guess"]), ("EQUITY", True))
+        if drop_mark:
+            del holding["class_is_guess"]
+        body = isp_import.IspConfirmRequest.model_validate({
+            "account_id": "acct-1", "as_of": "2026-11-26", "import_hashes": [holding["import_hash"]],
+            "cash_hash": "c", "cash_eur": 0, "fx_rate_to_eur": 1.0, "holdings": [holding],
+        })
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        db = _FakeDb([[account], [], [asset], []])
+        with patch("services.market_data_service.MarketDataService", lambda: market_data):
+            resp = await isp_import.confirm_patrimonio(body=body, current_user=user, db=db)
+        self.assertEqual(resp.saved, 1)
+        return next(o for o in db.added if isinstance(o, Transaction)).raw_data
+
+    async def test_guess_mark_survives_the_preview_and_protects_the_asset(self):
+        from shared.models import Asset
+        known = Asset(id="a1", symbol="IT0003128367", isin="IT0003128367", name="ENEL",
+                      asset_class="ETF", exchange="ETFPLUS", currency="EUR")
+        raw = await self._upload_then_confirm(known)
+        self.assertEqual((known.asset_class, known.exchange), ("ETF", "ETFPLUS"))
+        self.assertEqual((raw["asset_class"], raw["class_is_guess"]), ("EQUITY", True))
+
+    async def test_confirm_without_the_guess_mark_is_reliable(self):
+        from shared.models import Asset
+        known = Asset(id="a1", symbol="IT0003128367", isin="IT0003128367", name="ENEL",
+                      asset_class="ETF", exchange="ETFPLUS", currency="EUR")
+        raw = await self._upload_then_confirm(known, drop_mark=True)
+        self.assertEqual((known.asset_class, known.exchange), ("EQUITY", "MTA"))
+        self.assertFalse(raw["class_is_guess"])
 
     async def test_confirm_resolves_etf_ticker(self):
         import services.isp_portfolio_import as mod

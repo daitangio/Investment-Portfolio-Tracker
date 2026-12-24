@@ -27,7 +27,7 @@ PIP := ./.venv/bin/pip
 
 .EXPORT_ALL_VARIABLES:
 
-.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases push open psql help 
+.PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases repair-equity-assets push open psql help 
 
 ensure-env: ## Create .env from .env.example with random secrets if missing
 	@if [ ! -f "$(ENV_FILE)" ]; then \
@@ -121,6 +121,9 @@ repair-etf-tickers: ## Dry-run backfill of Yahoo tickers for ETF ISIN assets (AP
 
 repair-bond-isin-aliases: ## Suggest _BOND_ISIN_ALIASES pairs from the MEF Scadenze PDF (dry-run; PDF=path URL=url if download is blocked)
 	$(COMPOSE) exec backend python scripts/repair_bond_isin_aliases.py $(if $(PDF),--pdf $(PDF),$(if $(URL),--url $(URL),))
+
+repair-equity-assets: ## Dry-run restore of shares stored as ETF (APPLY=1 to commit)
+	$(COMPOSE) exec backend python scripts/repair_equity_assets.py $(if $(APPLY),--apply,)
 
 open: ## Open frontend in browser
 	open $(APP_URL)

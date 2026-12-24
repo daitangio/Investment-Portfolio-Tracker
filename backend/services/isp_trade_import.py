@@ -32,7 +32,12 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.assets import get_or_create_asset_by_isin, is_etc_description, is_government_bond_name
+from shared.assets import (
+    get_or_create_asset_by_isin,
+    guess_asset_class,
+    is_etc_description,
+    is_government_bond_name,
+)
 from shared.models import Account, Transaction
 from services.fx_service import FXService
 from services.isp_portfolio_import import (
@@ -53,6 +58,9 @@ ISIN_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{9}\d")
 ORDINE_RE = re.compile(r"\b(INTE\d+)\s+\d{2}/\d{2}/\d{4}\s+ESEGUITO")
 DATETIME_RE = re.compile(r"(\d{2}/\d{2}/\d{4})\s+(\d{2})\s+(\d{2})\s+(\d{2})")
 DATE_RE = re.compile(r"(\d{2}/\d{2}/\d{4})")
+# Euronext Milan (EXM) is the current name of the MTA. Plain "EURONEXT" is not
+# enough: other Euronext markets use it too.
+EXM_RE = re.compile(r"\b(EXM|EURONEXT\s+MILAN)\b")
 
 # Fee-like line labels whose EUR total is folded into fees
 FEE_LABELS = [
@@ -78,7 +86,8 @@ class IspTrade:
     fees: Decimal                   # folded fee sum (engine-sign-adjusted)
     net_amount: Decimal             # TOTALE
     currency: str = "EUR"
-    asset_class: str = "ETF"        # BOND | ETF | EQUITY
+    asset_class: str = "ETF"        # BOND | ETF | ETC | EQUITY
+    class_is_guess: bool = False    # venue not recognized, class inferred from the ISIN
     sede: Optional[str] = None
     executed_at: Optional[datetime] = None
     settled_at: Optional[datetime] = None
@@ -105,6 +114,8 @@ class IspTradePreviewItem:
     net_amount_eur: Optional[Decimal] = None
     price_per_unit_eur: Optional[Decimal] = None
     duplicate: bool = False
+    class_is_guess: bool = False
+    sede: Optional[str] = None
 
 
 @dataclass
@@ -202,6 +213,15 @@ def _legacy_import_hash(ordine: str) -> str:
     return hashlib.sha256(f"INTESA_TRADE|{ordine}".encode()).hexdigest()
 
 
+def _priced_in_percent(quantity: Decimal, price: Optional[Decimal], total: Optional[Decimal]) -> bool:
+    """True when the PREZZO line shows a bond price (% of nominal): its total
+    is closer to quantity × price / 100 than to quantity × price."""
+    if not quantity or not price or not total:
+        return False
+    gross = quantity * price
+    return abs(gross / 100 - abs(total)) < abs(gross - abs(total))
+
+
 def parse_trade_block(block: str) -> Optional[IspTrade]:
     """Parse one trade block (text after 'Ordine :') into an IspTrade."""
     # Order number
@@ -296,18 +316,26 @@ def parse_trade_block(block: str) -> Optional[IspTrade]:
 
     # Asset class from the execution venue (sede) or description:
     # "IT MOT TIT.STATO CLEAN" -> bond, "IT ETFP ETF" -> ETFPlus,
-    # "IT MTA ..." -> equity (azione) on MTA — not an ETF.
+    # "IT MTA ..." / "IT EXM" -> equity (azione) — not an ETF. An unrecognized
+    # venue leaves the evidence of a bond (name, printed amounts) or a guess.
     sede_upper = (sede or "").upper()
+    class_is_guess = False
     if any(k in sede_upper for k in ("MOT", "HMTF", "TIT.STATO", "BOND")):
         asset_class = "BOND"
     elif "ETF" in sede_upper:
         asset_class = "ETF"
-    elif "MTA" in sede_upper or "AZION" in sede_upper:
+    elif "MTA" in sede_upper or "AZION" in sede_upper or EXM_RE.search(sede_upper):
         asset_class = "EQUITY"
-    elif _bond_segment(description):
-        asset_class = "BOND"
     else:
-        asset_class = "ETF"
+        if _bond_segment(description) or _priced_in_percent(quantity, price_per_unit_raw, price_total):
+            asset_class = "BOND"
+        else:
+            asset_class = guess_asset_class(isin, description)
+            class_is_guess = True
+        logger.warning(
+            "Unrecognized trade venue %r for %s (%s): class %s%s",
+            sede, isin, ordine, asset_class, " is a guess" if class_is_guess else "",
+        )
     # ETC/ETN (e.g. INVESCO PHYSICAL GOLD) execute on ETFPlus like ETFs but are
     # physically-backed commodities/notes — keep them in their own class.
     if asset_class == "ETF" and is_etc_description(description):
@@ -342,6 +370,7 @@ def parse_trade_block(block: str) -> Optional[IspTrade]:
         net_amount=net_amount,
         currency="EUR",
         asset_class=asset_class,
+        class_is_guess=class_is_guess,
         sede=sede,
         executed_at=executed_at,
         settled_at=settled_at,
@@ -400,6 +429,8 @@ async def preview_trades(
             net_amount_eur=(t.net_amount * rate).quantize(Decimal("0.01")) if rate else None,
             price_per_unit_eur=(t.price_per_unit * rate).quantize(Decimal("0.000001")) if (rate and t.price_per_unit is not None) else None,
             duplicate=dup,
+            class_is_guess=t.class_is_guess,
+            sede=t.sede,
         ))
 
     return IspTradePreview(
@@ -457,6 +488,7 @@ async def confirm_trades(
             currency="EUR",
             exchange=exchange_for_asset_class(t.asset_class),
             is_government_bond=is_government_bond_name(t.description),
+            class_is_guess=t.class_is_guess,
         )
         # ETFs/equities: resolve the ISIN to a Yahoo ticker once so live pricing works
         if market_data is not None and t.asset_class != "BOND" and not asset.polygon_ticker:
@@ -489,8 +521,9 @@ async def confirm_trades(
                 "ordine": t.ordine,
                 "isin": t.isin,
                 "asset_class": t.asset_class,
+                "class_is_guess": t.class_is_guess,
                 "description": t.description,
-                "sede": t.sede if hasattr(t, 'sede') else None,
+                "sede": t.sede,
             },
         )
         db.add(txn)

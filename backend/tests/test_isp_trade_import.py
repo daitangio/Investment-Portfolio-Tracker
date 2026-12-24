@@ -196,6 +196,57 @@ class ParseVenueClassificationTests(unittest.TestCase):
         self.assertEqual(t.price_per_unit, Decimal("9.362"))
         self.assertEqual(exchange_for_asset_class(t.asset_class), "ETFPLUS")
 
+    def test_recognized_venues_are_not_guesses(self):
+        for sede, expected in (
+            ("IT EXM", "EQUITY"), ("EURONEXT MILAN", "EQUITY"), ("IT MTA Azioni", "EQUITY"),
+            ("IT ETFP ETF", "ETF"), ("IT MOT TIT.STATO CLEAN", "BOND"),
+            ("EURONEXT MILAN MOT", "BOND"), ("EURONEXT MILAN ETF", "ETF"),
+        ):
+            with self.subTest(sede=sede), self.assertNoLogs("services.isp_trade_import", "WARNING"):
+                t = parse_trade_block(self.BLOCK.format(sede=sede))
+                self.assertEqual((t.asset_class, t.class_is_guess), (expected, False))
+
+    def test_venue_names_match_whole_words_only(self):
+        for sede in ("EURONEXT PARIS", "EURONEXT", "XEXMX"):
+            with self.subTest(sede=sede):
+                self.assertTrue(parse_trade_block(self.BLOCK.format(sede=sede)).class_is_guess)
+
+    def test_unrecognized_venue_with_italian_isin_is_guessed_equity(self):
+        block = self.BLOCK.replace("IT0003128367 ENEL", "IT0003153415 SNAM SPA")
+        missing = block.replace("Sede di Esecuzione :\n{sede}\n", "")
+        for text, sede in ((block.format(sede="XX UNKNOWN"), "XX UNKNOWN"), (missing, None)):
+            with self.subTest(sede=sede), self.assertLogs("services.isp_trade_import", "WARNING") as logs:
+                t = parse_trade_block(text)
+                self.assertEqual((t.asset_class, t.class_is_guess, t.sede), ("EQUITY", True, sede))
+                self.assertEqual(t.price_per_unit, Decimal("9.362"))
+                self.assertIn(repr(sede), logs.output[0])
+
+    def test_unrecognized_venue_with_foreign_isin_is_guessed_etf_or_etc(self):
+        for title, expected in (("IE00B1YZSC51 ISHARES CORE MSCI EU", "ETF"),
+                                ("IE00B579F325 INVESCO PHYSICAL GOL", "ETC")):
+            t = parse_trade_block(
+                self.BLOCK.format(sede="XX UNKNOWN").replace("IT0003128367 ENEL", title))
+            self.assertEqual((t.asset_class, t.class_is_guess), (expected, True))
+
+    def test_unrecognized_venue_with_bond_name_is_a_bond(self):
+        t = parse_trade_block(self.BLOCK.format(sede="XX UNKNOWN").replace(
+            "IT0003128367 ENEL", "IT0005495731 BTP 15GN29 2.80%"))
+        self.assertEqual((t.asset_class, t.class_is_guess), ("BOND", False))
+
+    def test_unrecognized_venue_with_price_in_percent_is_a_bond(self):
+        block = (
+            self.BLOCK.format(sede="XX UNKNOWN")
+            .replace("IT0003128367 ENEL", "XS1234567890 ACME 4% 2030")
+            .replace("Eseguito per :\n1.000", "Eseguito per :\n5.000")
+        )
+        priced = block.replace("PREZZO  9,362000 EUR 9.362,00", "PREZZO  97,951000 EUR 4.897,55")
+        t = parse_trade_block(priced)
+        self.assertEqual((t.asset_class, t.class_is_guess), ("BOND", False))
+        self.assertEqual(t.price_per_unit, Decimal("0.97951"))
+        # without the printed total there is no evidence: the class is a guess
+        t = parse_trade_block(block.replace("PREZZO  9,362000 EUR 9.362,00", "PREZZO  97,951000"))
+        self.assertEqual((t.asset_class, t.class_is_guess), ("ETF", True))
+
 
 class BulkOrderParsingTests(unittest.TestCase):
     """Bulk orders ('operazioni massive') confirm each partial execution in its
@@ -526,6 +577,77 @@ class ConfirmTests(unittest.IsolatedAsyncioTestCase):
         assets = [o for o in db.added if isinstance(o, Asset)]
         self.assertEqual(len(assets), 1)
         self.assertFalse(assets[0].is_government_bond)
+
+
+class VenueRecordTests(unittest.IsolatedAsyncioTestCase):
+    """From the printed page to the saved row: the venue, the class and the
+    guess mark are recorded, and a guess never reclassifies a known asset."""
+
+    async def _import(self, sede, asset=None, title="IT0003128367 ENEL"):
+        from unittest.mock import patch
+        import services.isp_trade_import as mod
+        from shared.models import Account, Transaction
+
+        page = "CONFERMA OPERAZIONI IN TITOLI\nOrdine :" + ParseVenueClassificationTests.BLOCK.format(
+            sede=sede).replace("IT0003128367 ENEL", title)
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        with patch.object(mod, "extract_pdf_pages", lambda _content: [page]), \
+             patch.object(mod, "FXService", lambda: _FakeFX()):
+            preview = await mod.preview_trades(b"", account_id="acct-1")
+        db = _FakeDb([[account], [], [asset] if asset else []])
+        result = await mod.confirm_trades(
+            db, "u1", "acct-1", preview.trades, {t.import_hash for t in preview.trades})
+        self.assertEqual(result["saved"], 1)
+        return next(o for o in db.added if isinstance(o, Transaction)).raw_data
+
+    async def test_recognized_venue_saved_with_the_trade(self):
+        raw = await self._import("IT ETFP ETF", title="IE00B1YZSC51 ISHARES CORE MSCI EU")
+        self.assertEqual((raw["sede"], raw["asset_class"], raw["class_is_guess"]), ("IT ETFP ETF", "ETF", False))
+
+    async def test_unrecognized_venue_saved_and_logged(self):
+        with self.assertLogs("services.isp_trade_import", "WARNING") as logs:
+            raw = await self._import("XX UNKNOWN")
+        self.assertEqual((raw["sede"], raw["asset_class"], raw["class_is_guess"]), ("XX UNKNOWN", "EQUITY", True))
+        self.assertIn("XX UNKNOWN", logs.output[0])
+
+    async def test_guess_keeps_the_class_of_a_known_etf(self):
+        from shared.models import Asset
+        dax = Asset(id="a-dax", symbol="LU0274211480", isin="LU0274211480", name="X DAX 1C",
+                    asset_class="ETC", exchange="KNOWN", currency="EUR")
+        await self._import("XX UNKNOWN", asset=dax, title="LU0274211480 X DAX 1C")
+        self.assertEqual((dax.asset_class, dax.exchange), ("ETC", "KNOWN"))
+
+    async def test_share_from_portfolio_stays_equity_after_trade_on_unknown_venue(self):
+        """The original fault: ENEL imported as EQUITY by the portfolio file
+        became an ETF at its next trade, because the venue was not recognized."""
+        import services.isp_portfolio_import as portfolio
+        from shared.models import Account, Asset
+        from tests.test_isp_import import SectionClassificationTests, _make_patrimonio_bytes
+
+        snapshot = portfolio.parse_patrimonio(_make_patrimonio_bytes(SectionClassificationTests.ROWS))
+        enel = next(h for h in snapshot.holdings if h.isin == "IT0003128367")
+        preview = portfolio.IspPreview(
+            holdings=[portfolio.IspPreviewHolding(
+                import_hash=enel.import_hash, isin=enel.isin, description=enel.description,
+                asset_class=enel.asset_class, class_is_guess=enel.class_is_guess,
+                quantity=enel.quantity, price_per_unit=enel.price_per_unit,
+                market_price_per_unit=enel.market_price_per_unit, market_value=enel.market_value)],
+            cash_eur=Decimal("0"), cash_hash="c", fx_rate_to_eur=Decimal("1"),
+            deposit_account=None, grand_total_eur=None, total_rows=1)
+        account = Account(id="acct-1", user_id="u1", name="ISP", account_type="BROKERAGE")
+        db = _FakeDb([[account], [], [], []])
+        await portfolio.confirm_snapshot(
+            db, "u1", "acct-1", preview, datetime(2026, 12, 1), {enel.import_hash})
+        asset = next(o for o in db.added if isinstance(o, Asset))
+        self.assertEqual((asset.asset_class, asset.exchange), ("EQUITY", "MTA"))
+
+        # a foreign-looking guess would differ from the known class, an Italian one would not:
+        # force the class the old importer produced to prove that the mark protects the asset
+        from unittest.mock import patch
+        with patch("services.isp_trade_import.guess_asset_class", return_value="ETF"):
+            raw = await self._import("IT CBOE DXE", asset=asset)
+        self.assertEqual((raw["asset_class"], raw["class_is_guess"]), ("ETF", True))
+        self.assertEqual((asset.asset_class, asset.exchange), ("EQUITY", "MTA"))
 
 
 class _FakeUpload:

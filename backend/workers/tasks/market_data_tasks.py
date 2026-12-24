@@ -7,6 +7,7 @@ implemented.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from workers.celery_app import celery_app
@@ -28,9 +29,7 @@ def fetch_crypto_prices() -> dict[str, str]:
 
 @celery_app.task(name="workers.tasks.market_data_tasks.refresh_bond_prices")
 def refresh_bond_prices() -> dict:
-    """Daily: append Borsa Italiana closes for BOND assets and ETFPlus ETF assets to Price."""
-    import asyncio
-
+    """Daily: append Borsa Italiana closes for bonds, ETFs/ETCs and Italian shares to Price."""
     return asyncio.run(_refresh_bond_prices())
 
 
@@ -45,18 +44,30 @@ async def _refresh_bond_prices() -> dict:
     from services.market_data_service import MarketDataService
 
     svc = MarketDataService()
+    svc.retry_refused = True
     try:
         async with AsyncSessionLocal() as session:
             result = await session.execute(
-                select(Asset).where(Asset.asset_class.in_(("BOND", "ETF", "ETC")), Asset.is_active == True)  # noqa: E712
+                select(Asset).where(
+                    Asset.asset_class.in_(("BOND", "ETF", "ETC", "EQUITY")), Asset.is_active == True,  # noqa: E712
+                )
             )
             rows = result.scalars().all()
             added = 0
-            n_bonds = n_etfs = n_btpfacile = 0
+            n_bonds = n_etfs = n_btpfacile = n_shares = 0
+            requested = False
             for asset in rows:
                 isin = (asset.isin or asset.symbol or "").upper()
                 if not isin:
                     continue
+                if asset.asset_class == "EQUITY":
+                    if not svc.is_italian_share(isin, asset.currency, "EQUITY"):
+                        continue
+                elif asset.asset_class != "BOND" and not svc._is_isin(isin):
+                    continue  # only ISIN-keyed ETFs are priced on the ETFPlus scheda page
+                if requested:
+                    await asyncio.sleep(1)  # Borsa Italiana refuses faster requests (HTTP 429)
+                requested = True
                 source = "BORSA_ITALIANA"
                 if asset.asset_class == "BOND":
                     close = await svc.borsa_italiana_official_close(isin, svc.borsa_type_segments(asset.name))
@@ -67,6 +78,7 @@ async def _refresh_bond_prices() -> dict:
                             source = "BTPFACILE"
                             n_btpfacile += 1
                     if not close:
+                        logger.warning("refresh_bond_prices: no close for %s (%s)", isin, asset.name)
                         continue
                     price, day = close
                     day = day or datetime.now(timezone.utc)
@@ -74,12 +86,17 @@ async def _refresh_bond_prices() -> dict:
                         # one BTPFACILE row per asset per date: truncate the quote timestamp
                         day = day.replace(hour=0, minute=0, second=0, microsecond=0)
                     n_bonds += 1
-                else:
-                    # ETFs: only ISIN-keyed holdings are priced on the ETFPlus scheda page
-                    if not MarketDataService._is_isin(isin):
+                elif asset.asset_class == "EQUITY":
+                    close = await svc.borsa_share_official_close(isin)
+                    if not close:
+                        logger.warning("refresh_bond_prices: no close for %s (%s)", isin, asset.name)
                         continue
+                    price, day = close
+                    n_shares += 1
+                else:
                     price = await svc.borsa_etf_official_close(isin)
                     if not price:
+                        logger.warning("refresh_bond_prices: no close for %s (%s)", isin, asset.name)
                         continue
                     # The scheda page carries no explicit date: keep one row per day
                     day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -105,12 +122,14 @@ async def _refresh_bond_prices() -> dict:
                 added += 1
             await session.commit()
             logger.info(
-                "refresh_bond_prices: %d closes stored (%d bond assets, %d via btpfacile, %d ETF assets)",
-                added, n_bonds, n_btpfacile, n_etfs,
+                "refresh_bond_prices: %d closes stored (%d bond assets, %d via btpfacile, %d ETF assets, "
+                "%d share assets), %d requests refused",
+                added, n_bonds, n_btpfacile, n_etfs, n_shares, svc.refused_requests,
             )
             return {
                 "status": "ok", "task": "refresh_bond_prices",
                 "added": added, "bonds": n_bonds, "etfs": n_etfs,
+                "shares": n_shares, "refused": svc.refused_requests,
             }
     finally:
         await svc._http.aclose()

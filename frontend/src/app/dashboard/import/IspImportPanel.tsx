@@ -28,6 +28,7 @@ interface IspHolding {
   price_per_unit_eur: number | null;
   market_value_eur: number | null;
   duplicate: boolean;
+  class_is_guess?: boolean;
 }
 
 interface IspPreview {

@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy.dialects import postgresql
 
-from shared.assets import get_or_create_asset, get_or_create_asset_by_isin, is_etc_description
+from shared.assets import get_or_create_asset, get_or_create_asset_by_isin, guess_asset_class, is_etc_description
 from shared.models import Asset
 
 
@@ -116,6 +116,36 @@ class IsinAssetResolutionTests(unittest.IsolatedAsyncioTestCase):
         asset = await get_or_create_asset_by_isin(db, "IT0005622128", "BTP 15OT27", "BOND")
 
         self.assertEqual(asset.exchange, "MOT")
+
+    async def test_guessed_class_leaves_existing_asset_unchanged(self):
+        for known, exchange, guess, guess_exchange in (
+            ("EQUITY", "MTA", "ETF", "ETFPLUS"),
+            ("ETF", "ETFPLUS", "EQUITY", "MTA"),
+            ("BOND", "MOT", "EQUITY", "MTA"),
+        ):
+            existing = Asset(symbol="IT0003128367", isin="IT0003128367", name="X",
+                             asset_class=known, exchange=exchange, currency="EUR")
+            asset = await get_or_create_asset_by_isin(
+                FakeSession(existing), "IT0003128367", "X", guess, exchange=guess_exchange, class_is_guess=True)
+
+            self.assertIs(asset, existing)
+            self.assertEqual((asset.asset_class, asset.exchange), (known, exchange))
+
+    async def test_guessed_class_is_used_for_a_new_asset(self):
+        db = FakeSession()
+        asset = await get_or_create_asset_by_isin(
+            db, "IT0003153415", "SNAM SPA", "EQUITY", exchange="MTA", class_is_guess=True)
+
+        self.assertEqual((asset.asset_class, asset.exchange), ("EQUITY", "MTA"))
+        self.assertEqual(db.added, [asset])
+
+
+class GuessAssetClassTests(unittest.TestCase):
+    def test_italian_isin_is_a_share_and_others_are_funds(self):
+        self.assertEqual(guess_asset_class("IT0003128367", "ENEL"), "EQUITY")
+        self.assertEqual(guess_asset_class("IE00B1YZSC51", "ISHARES CORE MSCI EU"), "ETF")
+        self.assertEqual(guess_asset_class("IE00B579F325", "INVESCO PHYSICAL GOL"), "ETC")
+        self.assertEqual(guess_asset_class("", None), "ETF")
 
 
 class IsEtcDescriptionTests(unittest.TestCase):

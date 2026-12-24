@@ -377,6 +377,11 @@ class _FakeSession:
 class DailyEtfPriceRefreshTests(unittest.IsolatedAsyncioTestCase):
     """The daily task appends one row per ISIN-keyed ETF per day and never duplicates."""
 
+    def setUp(self):
+        patcher = patch("workers.tasks.market_data_tasks.asyncio.sleep", AsyncMock())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_refresh_appends_once_and_dedupes_same_day(self):
         from workers.tasks.market_data_tasks import _refresh_bond_prices
 
@@ -435,6 +440,11 @@ class DailyRefreshSchedaNaGuardTests(unittest.IsolatedAsyncioTestCase):
     """Mid-session regression: a scheda quoting N.A. for the close appends no
     Price row for that asset (no garbage, no live last-trade relabeled CLOSE),
     while populated assets still get theirs and dedupe stays intact."""
+
+    def setUp(self):
+        patcher = patch("workers.tasks.market_data_tasks.asyncio.sleep", AsyncMock())
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     async def test_na_scheda_appends_no_row_populated_assets_still_do(self):
         from workers.tasks.market_data_tasks import _refresh_bond_prices

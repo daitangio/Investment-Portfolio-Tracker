@@ -136,6 +136,27 @@ To go back, run the downgrade with the same `ENCRYPTION_KEY` **before** restorin
 docker compose run --rm backend python -m alembic downgrade 20261218_01
 ```
 
+### Upgrading: shares stored as ETFs
+
+Trade PDFs from Intesa Sanpaolo with an unrecognised trading venue used to turn shares into ETFs. New imports no longer do this; shares already affected need a one-off repair, which uses the type recorded by the portfolio import.
+
+1. Back up the database outside the repository, as in step 1 above.
+
+2. List the affected shares. Nothing is changed:
+
+   ```bash
+   make repair-equity-assets
+   ```
+
+3. If the list is right, apply it and restart the worker, which does not reload code by itself:
+
+   ```bash
+   make repair-equity-assets APPLY=1
+   docker compose restart celery-worker
+   ```
+
+What changes afterwards: these shares move from ETF to equity in the allocation chart, the advisor's portfolio summary and the tax report. Italian shares are now priced from Borsa Italiana instead of the last imported file, so the portfolio value moves. Quantities, cost basis and tax amounts stay the same.
+
 ### Mistral notes
 
 - Default model is `mistral-large-latest` (currently `mistral-large-4`, 1M context window, reasoning-capable).
