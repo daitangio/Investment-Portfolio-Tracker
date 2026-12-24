@@ -67,7 +67,7 @@ export default function ImportPage() {
       form.append("file", file);
       if (institution) form.append("institution", institution);
       if (accountId) form.append("account_id", accountId);
-      const { data } = await api.post("/api/bank-import/upload", form, {
+      const { data } = await api.post("/bank-import/upload", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return data as ImportPreview;
@@ -82,7 +82,7 @@ export default function ImportPage() {
   // Confirm save
   const confirmMutation = useMutation({
     mutationFn: async () => {
-      const { data } = await api.post("/api/bank-import/confirm", {
+      const { data } = await api.post("/bank-import/confirm", {
         account_id: accountId,
         institution: preview?.institution ?? institution,
         import_hashes: [...selected],

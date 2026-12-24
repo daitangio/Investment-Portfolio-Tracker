@@ -1,23 +1,28 @@
 """
 Bank & Payment Platform Import Router.
 
-POST /api/bank-import/upload  — upload a CSV/Excel statement and get
+POST /api/v1/bank-import/upload  — upload a CSV/Excel statement and get
                                 normalised + FX-enriched transactions back.
-POST /api/bank-import/confirm — persist confirmed transactions to the DB.
-GET  /api/bank-import/institutions — list supported institutions.
+POST /api/v1/bank-import/confirm — persist confirmed transactions to the DB.
+GET  /api/v1/bank-import/institutions — list supported institutions.
 """
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.auth import get_current_user, get_owned_account
+from shared.cache import cache_invalidate_user
 from shared.database import get_db
-from shared.models import Account, Transaction
+from shared.import_hash import scoped_import_hash
+from shared.models import Transaction, User
 from services.bank_import_service import (
     BankImportResult,
     BankImportService,
@@ -27,13 +32,15 @@ from services.bank_import_service import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/bank-import", tags=["bank-import"])
+router = APIRouter(tags=["bank-import"])
+
+SOURCE = "BANK_IMPORT"
 
 
 # ─── Response schemas ─────────────────────────────────────────────────────────
 
 class NormalisedTxResponse(BaseModel):
-    date: str
+    date: date
     description: str
     amount: float
     currency: str
@@ -47,7 +54,7 @@ class NormalisedTxResponse(BaseModel):
     @classmethod
     def from_norm(cls, t: NormalisedBankTransaction) -> "NormalisedTxResponse":
         return cls(
-            date=t.date.date().isoformat(),
+            date=t.date.date(),
             description=t.description,
             amount=float(t.amount),
             currency=t.currency,
@@ -85,7 +92,7 @@ class ConfirmResponse(BaseModel):
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/institutions")
-async def list_institutions():
+async def list_institutions(_: User = Depends(get_current_user)):
     """Return the list of supported bank/payment institutions."""
     return {
         "institutions": [
@@ -106,6 +113,7 @@ async def upload_statement(
     file: UploadFile = File(...),
     institution: Optional[str] = Form(None),
     account_id: Optional[str] = Form(None),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -140,7 +148,7 @@ async def upload_statement(
     # Fetch existing hashes for this account to detect duplicates
     existing_hashes: set[str] = set()
     if account_id:
-        from sqlalchemy import select, text
+        await get_owned_account(db, current_user.id, account_id)
         result = await db.execute(
             select(Transaction.import_hash).where(
                 Transaction.account_id == account_id,
@@ -154,6 +162,7 @@ async def upload_statement(
         filename=file.filename or "upload.csv",
         institution_hint=institution,
         existing_hashes=existing_hashes,
+        account_id=account_id,
     )
 
     return ImportPreviewResponse(
@@ -170,6 +179,7 @@ async def upload_statement(
 @router.post("/confirm", response_model=ConfirmResponse)
 async def confirm_import(
     body: ConfirmRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -179,14 +189,7 @@ async def confirm_import(
     those rows as DEPOSIT (inflow) or WITHDRAWAL (outflow) transactions
     linked to the given account.
     """
-    # Validate account exists
-    from sqlalchemy import select
-    account_result = await db.execute(
-        select(Account).where(Account.id == body.account_id)
-    )
-    account = account_result.scalar_one_or_none()
-    if not account:
-        raise HTTPException(status_code=404, detail="Account not found")
+    await get_owned_account(db, current_user.id, body.account_id)
 
     approved_set = set(body.import_hashes)
 
@@ -205,32 +208,34 @@ async def confirm_import(
     for tx_data in body.transactions:
         if tx_data.import_hash not in approved_set:
             continue
-        if tx_data.import_hash in already_saved:
+        scoped_hash = scoped_import_hash(body.account_id, tx_data.import_hash)
+        if scoped_hash in already_saved:
             skipped += 1
             continue
+        already_saved.add(scoped_hash)  # the same row may appear twice in one request
 
         amount = Decimal(str(tx_data.amount))
         tx_type = "DEPOSIT" if amount >= 0 else "WITHDRAWAL"
 
+        # Amounts are stored unsigned: the transaction type carries the direction
         tx = Transaction(
             account_id=body.account_id,
+            user_id=current_user.id,
             transaction_type=tx_type,
-            transaction_date=tx_data.date,   # stored as str ISO; model coerces
-            symbol=None,
-            asset_id=None,
-            quantity=None,
-            price_per_unit=None,
+            transacted_at=datetime.combine(tx_data.date, time(), tzinfo=timezone.utc),
             net_amount=abs(amount),
             currency=tx_data.currency,
-            fx_rate_to_eur=Decimal(str(tx_data.fx_rate_to_eur)) if tx_data.fx_rate_to_eur else None,
-            net_amount_eur=Decimal(str(tx_data.amount_eur)) if tx_data.amount_eur else None,
-            price_per_unit_eur=None,
+            fx_rate_to_eur=Decimal(str(tx_data.fx_rate_to_eur)) if tx_data.fx_rate_to_eur is not None else None,
+            net_amount_eur=abs(Decimal(str(tx_data.amount_eur))) if tx_data.amount_eur is not None else None,
             notes=tx_data.description,
             institution=body.institution,
-            import_hash=tx_data.import_hash,
+            source=SOURCE,
+            import_hash=scoped_hash,
         )
         db.add(tx)
         saved += 1
 
     await db.commit()
+    if saved:
+        await cache_invalidate_user(current_user.id)
     return ConfirmResponse(saved=saved, skipped_duplicates=skipped)

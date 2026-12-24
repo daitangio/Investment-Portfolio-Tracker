@@ -9,6 +9,7 @@ from sqlalchemy import select
 from database import get_db
 from shared.models import Account, ApiCredential, User
 from shared.auth import get_current_user
+from shared.crypto import KEY_ID, encrypt_secret
 from shared.cache import cache_delete_pattern, cache_invalidate_user
 from services.sync_service import SyncService
 
@@ -65,8 +66,9 @@ async def connect_exchange(
 
     if cred:
         cred.account_id = body.account_id
-        cred.encrypted_api_key = body.api_key.encode()
-        cred.encrypted_api_secret = body.api_secret.encode()
+        cred.encrypted_api_key = encrypt_secret(body.api_key)
+        cred.encrypted_api_secret = encrypt_secret(body.api_secret)
+        cred.encryption_key_id = KEY_ID
         cred.is_active = True
     else:
         cred = ApiCredential(
@@ -74,9 +76,9 @@ async def connect_exchange(
             account_id=body.account_id,
             provider=body.provider.upper(),
             credential_type="API_KEY",
-            encrypted_api_key=body.api_key.encode(),
-            encrypted_api_secret=body.api_secret.encode(),
-            encryption_key_id="default",
+            encrypted_api_key=encrypt_secret(body.api_key),
+            encrypted_api_secret=encrypt_secret(body.api_secret),
+            encryption_key_id=KEY_ID,
         )
         db.add(cred)
 
@@ -114,8 +116,9 @@ async def connect_broker(
 
     if cred:
         cred.account_id = body.account_id
-        cred.encrypted_access_token = body.access_token.encode()
-        cred.encrypted_api_key = (body.query_id or "").encode()
+        cred.encrypted_access_token = encrypt_secret(body.access_token)
+        cred.encrypted_api_key = encrypt_secret(body.query_id or "")
+        cred.encryption_key_id = KEY_ID
         cred.is_active = True
     else:
         cred = ApiCredential(
@@ -123,9 +126,9 @@ async def connect_broker(
             account_id=body.account_id,
             provider=provider,
             credential_type=credential_type,
-            encrypted_access_token=body.access_token.encode(),
-            encrypted_api_key=(body.query_id or "").encode(),
-            encryption_key_id="default",
+            encrypted_access_token=encrypt_secret(body.access_token),
+            encrypted_api_key=encrypt_secret(body.query_id or ""),
+            encryption_key_id=KEY_ID,
         )
         db.add(cred)
 

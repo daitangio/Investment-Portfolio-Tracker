@@ -29,10 +29,14 @@ PIP := ./.venv/bin/pip
 
 .PHONY: ensure-env ensure-volumes serve dev docker restart rebuild clean-rebuild stop logs logs-backend logs-frontend status infra backend frontend dev-local install backend-install frontend-install type-check test repair-etf-tickers repair-bond-isin-aliases push open psql help 
 
-ensure-env: ## Create .env from .env.example if missing
+ensure-env: ## Create .env from .env.example with random secrets if missing
 	@if [ ! -f "$(ENV_FILE)" ]; then \
-		cp .env.example .env; \
-		echo "Created .env from .env.example. Review keys before syncing brokers."; \
+		umask 077; \
+		jwt=$$(openssl rand -hex 32) && enc=$$(openssl rand -hex 32) && \
+		sed -e "s/^JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$$jwt/" \
+			-e "s/^ENCRYPTION_KEY=.*/ENCRYPTION_KEY=$$enc/" .env.example > .tmp.env && \
+		mv .tmp.env "$(ENV_FILE)" && \
+		echo "Created .env with random secrets. Back up ENCRYPTION_KEY: saved broker credentials need it."; \
 	fi
 
 ensure-volumes: ## Create Docker volumes expected by compose

@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from shared.assets import get_or_create_asset
+from shared.import_hash import scoped_import_hash
 from shared.models import Account, Transaction
 from services.fx_service import FXService
 
@@ -386,9 +387,7 @@ class TransactionImporter:
         self.db = db
         self._fx = FXService()
 
-    @staticmethod
-    def _scoped_import_hash(account_id: str, legacy_hash: str) -> str:
-        return hashlib.sha256(f"{account_id}|{legacy_hash}".encode()).hexdigest()
+    _scoped_import_hash = staticmethod(scoped_import_hash)
 
     async def import_file(
         self,

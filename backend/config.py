@@ -2,6 +2,31 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr
 from functools import lru_cache
 
+MIN_SECRET_LENGTH = 32
+# Values published in this repository, now or in earlier versions
+PLACEHOLDER_SECRETS = {
+    "dev-secret-change-in-prod",
+    "your-jwt-secret-key-min-32-chars",
+    "change-me-min-32-chars",
+    "dev-encryption-key-32bytes-here!",
+    "your-aes-256-encryption-key-32b!",
+    "32-char-string-here!!",
+}
+
+
+def require_strong_secret(name: str, secret: SecretStr) -> str:
+    """Return the secret's value, or raise without revealing it."""
+    value = secret.get_secret_value().strip()
+    if not value:
+        problem = "is not set"
+    elif value in PLACEHOLDER_SECRETS:
+        problem = "is a published placeholder"
+    elif len(value) < MIN_SECRET_LENGTH:
+        problem = f"is shorter than {MIN_SECRET_LENGTH} characters"
+    else:
+        return value
+    raise RuntimeError(f"{name} {problem}. Generate one with `openssl rand -hex 32` and set it in .env.")
+
 
 class Settings(BaseSettings):
     # ─── App ─────────────────────────────────────────────────────────────
@@ -39,10 +64,10 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 300  # 5 minutes default
 
     # ─── Security ─────────────────────────────────────────────────────────
-    jwt_secret_key: SecretStr = SecretStr("dev-secret-change-in-prod")
+    jwt_secret_key: SecretStr = SecretStr("")
     jwt_algorithm: str = "HS256"
     jwt_expiry_minutes: int = 60 * 24  # 24 hours
-    encryption_key: SecretStr = SecretStr("dev-encryption-key-32bytes-here!")
+    encryption_key: SecretStr = SecretStr("")
 
     # ─── AI ───────────────────────────────────────────────────────────────
     anthropic_api_key: SecretStr = SecretStr("")
@@ -106,6 +131,11 @@ class Settings(BaseSettings):
     coinbase_api_secret: SecretStr = SecretStr("")
     binance_api_key: SecretStr = SecretStr("")
     binance_api_secret: SecretStr = SecretStr("")
+
+    def check_secrets(self) -> None:
+        """Called at startup, not on import, so tools and tests can run without a .env."""
+        require_strong_secret("JWT_SECRET_KEY", self.jwt_secret_key)
+        require_strong_secret("ENCRYPTION_KEY", self.encryption_key)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

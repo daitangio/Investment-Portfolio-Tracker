@@ -383,18 +383,18 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.status_code, 422)
 
     async def test_upload_returns_preview_for_sample(self):
-        import services.isp_portfolio_import as mod
+        from unittest.mock import AsyncMock, patch
         from routers import isp_import
-        orig = mod.FXService
-        mod.FXService = lambda: _FakeFX()
-        try:
+        fake_user = type("U", (), {"id": "u1"})()
+        with (
+            patch("services.isp_portfolio_import.FXService", lambda: _FakeFX()),
+            patch("routers.isp_import.get_owned_account", AsyncMock()),
+        ):
             resp = await isp_import.upload_patrimonio(
                 file=_FakeUpload(SAMPLE.read_bytes(), "patrimonio.xlsx"),
                 as_of="2026-11-26", account_id="acct-1",
-                current_user=None, db=_EmptyDb(),
+                current_user=fake_user, db=_EmptyDb(),
             )
-        finally:
-            mod.FXService = orig
         self.assertEqual(len(resp.holdings), 8)
         self.assertEqual(resp.cash_eur, 10595.12)
         self.assertEqual(resp.fx_rate_to_eur, 1.0)

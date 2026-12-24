@@ -30,6 +30,7 @@ from typing import Optional
 
 import pandas as pd
 
+from shared.import_hash import scoped_import_hash
 from services.fx_service import FXService, enrich_transaction_with_eur
 
 logger = logging.getLogger(__name__)
@@ -537,6 +538,7 @@ class BankImportService:
         filename: str,
         institution_hint: Optional[str] = None,
         existing_hashes: Optional[set[str]] = None,
+        account_id: Optional[str] = None,
     ) -> BankImportResult:
         """
         Parse, enrich and return normalised transactions.
@@ -545,7 +547,8 @@ class BankImportService:
             file_bytes: Raw file content (CSV or Excel).
             filename: Original filename (used to determine file type).
             institution_hint: Optional override (e.g. "paypal", "wise").
-            existing_hashes: Set of import_hash values already in the DB.
+            existing_hashes: Account-scoped import_hash values already in the DB.
+            account_id: Account the existing_hashes belong to.
 
         Returns:
             BankImportResult with normalised + FX-enriched transactions.
@@ -600,7 +603,7 @@ class BankImportService:
         error_details: list[str] = []
 
         for row in raw_rows:
-            if row.import_hash in existing_hashes:
+            if account_id and scoped_import_hash(account_id, row.import_hash) in existing_hashes:
                 duplicates += 1
                 continue
             try:
@@ -687,10 +690,11 @@ async def import_bank_file(
     filename: str,
     institution_hint: Optional[str] = None,
     existing_hashes: Optional[set[str]] = None,
+    account_id: Optional[str] = None,
 ) -> BankImportResult:
     """One-shot helper that creates and closes its own BankImportService."""
     svc = BankImportService()
     try:
-        return await svc.import_file(file_bytes, filename, institution_hint, existing_hashes)
+        return await svc.import_file(file_bytes, filename, institution_hint, existing_hashes, account_id)
     finally:
         await svc.close()

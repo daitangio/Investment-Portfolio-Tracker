@@ -17,6 +17,8 @@ from database import engine, Base
 from routers import auth, portfolio, transactions, analytics, advisor, sync, market_data, bank_import, trading, analysis_history, isp_import, tax
 
 logging.basicConfig(level=logging.INFO)
+# httpx logs full request URLs at INFO, and some providers take their token in the URL
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
@@ -25,6 +27,7 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     """Startup and shutdown events."""
     logger.info("Starting Investment Intelligence Platform...")
+    settings.check_secrets()
 
     # Create all tables on startup (use Alembic migrations in production)
     async with engine.begin() as conn:
@@ -75,7 +78,7 @@ app.include_router(analytics.router, prefix="/api/v1/analytics", tags=["Analytic
 app.include_router(advisor.router, prefix="/api/v1/advisor", tags=["AI Advisor"])
 app.include_router(sync.router, prefix="/api/v1/sync", tags=["Sync"])
 app.include_router(market_data.router, prefix="/api/v1/market", tags=["Market Data"])
-app.include_router(bank_import.router, tags=["Bank Import"])
+app.include_router(bank_import.router, prefix="/api/v1/bank-import", tags=["Bank Import"])
 app.include_router(isp_import.router, prefix="/api/v1/isp-import", tags=["ISP Import"])
 app.include_router(trading.router, prefix="/api/v1/trading", tags=["Trading"])
 app.include_router(analysis_history.router, prefix="/api/v1/analysis", tags=["Analysis History"])

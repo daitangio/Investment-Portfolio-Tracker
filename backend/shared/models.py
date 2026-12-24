@@ -237,7 +237,7 @@ class ApiCredential(Base):
     encrypted_refresh_token: Mapped[Optional[bytes]] = mapped_column(BYTEA, nullable=True)
     encrypted_api_key: Mapped[Optional[bytes]] = mapped_column(BYTEA, nullable=True)
     encrypted_api_secret: Mapped[Optional[bytes]] = mapped_column(BYTEA, nullable=True)
-    encryption_key_id: Mapped[str] = mapped_column(String(100), nullable=False, default="default")
+    encryption_key_id: Mapped[str] = mapped_column(String(100), nullable=False, default="fernet-v1")
 
     token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     scopes: Mapped[Optional[list]] = mapped_column(JSONB, nullable=True)

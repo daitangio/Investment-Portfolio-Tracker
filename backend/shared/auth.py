@@ -3,6 +3,7 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -13,7 +14,7 @@ from sqlalchemy import select
 
 from config import get_settings
 from database import get_db
-from shared.models import User
+from shared.models import Account, User
 
 settings = get_settings()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -72,6 +73,21 @@ async def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found or inactive")
     return user
+
+
+async def get_owned_account(db: AsyncSession, user_id: str, account_id: str) -> Account:
+    """Return the user's account, or 404 if it is missing, malformed or someone else's."""
+    try:
+        UUID(account_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Account not found") from None
+    result = await db.execute(
+        select(Account).where(Account.id == account_id, Account.user_id == user_id)
+    )
+    account = result.scalar_one_or_none()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return account
 
 
 async def get_current_user_optional(

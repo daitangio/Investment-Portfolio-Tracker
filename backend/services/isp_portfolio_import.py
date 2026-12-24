@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.assets import get_or_create_asset_by_isin, is_etc_description, is_government_bond_name
+from shared.import_hash import scoped_import_hash as scoped_hash
 from shared.models import Account, Price, Transaction
 from services.fx_service import FXService
 
@@ -333,10 +334,6 @@ def _parse_holding_row(row: list, desc: str, isin: str, section: Optional[str] =
         raw=raw,
         import_hash=import_hash,
     )
-
-
-def scoped_hash(account_id: str, legacy_hash: str) -> str:
-    return hashlib.sha256(f"{account_id}|{legacy_hash}".encode()).hexdigest()
 
 
 def cash_import_hash(cash_eur: Decimal, as_of: datetime) -> str:

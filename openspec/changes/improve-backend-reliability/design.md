@@ -1,0 +1,97 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. The migration findings were checked on a disposable Postgres 16:
+
+- On an empty database, `alembic upgrade head` fails because the first migration references `users`.
+- Starting from the October 2026 schema (commit `0526290`), the chain fails at `20261128_03`, which drops `tax_year_settings` after `20261128_01` already did.
+- With that one drop made conditional, the chain reaches `20261218_01`, `alembic check` finds no differences, and a schema dump is identical to one from `create_all`.
+- `alembic/script.py.mako` is missing, so `alembic revision` does not work.
+
+Other constraints:
+
+- `alembic/env.py` calls `asyncio.run`, which cannot run inside the server's event loop, and its logging setup disables existing loggers.
+- Many tests build `MarketDataService` with `__new__` and set `_http` and `_bond_segment_cache` themselves.
+- Celery tasks and scripts run their own event loop, and an HTTP client cannot be shared between loops.
+- `frontend/package-lock.json` is git-ignored, so CI cannot use `npm ci`.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One reliable path to the current schema for new and old databases.
+- Faster portfolio loading without a new cache or background job.
+
+**Non-Goals:**
+- Changing the shape of successful API responses.
+- Fixing the financial calculations found in the same review; they need their own change.
+- Changing the short-lived HTTP clients used for AI, news and macro calls, which are already closed properly.
+
+## Decisions
+
+### 1. Add a baseline before the existing history
+A new root revision, `20260811_00`, creates the schema of commit `0526290` without `tax_year_settings`. `20260811_01` then follows it, and `20261128_03` uses `DROP TABLE IF EXISTS`. Databases already at a later revision are unaffected.
+
+*Alternative:* squash everything into one migration. It is shorter, but databases at older revisions could no longer upgrade, and existing specs require some of the migration steps it would delete.
+
+### 2. Startup checks the schema and only creates it when empty
+`shared/schema.py` compares the recorded revision with the latest one:
+
+| Database | Action |
+|---|---|
+| No tables | Apply all migrations |
+| At the latest revision | Start |
+| Behind | Stop, show the backup and upgrade commands |
+| Tables but no revision | Stop, explain how to verify and stamp |
+
+Migrations run in a worker thread, and `env.py` keeps existing loggers enabled.
+
+*Alternative:* always upgrade at startup. It is more convenient, but it changes financial data without a backup, against the current README procedure.
+
+### 3. Backup and upgrade run in one-off containers
+`make database_upgrade` uses `docker compose run --rm backend alembic upgrade head`, because `exec` needs a running backend. `make database_backup` writes a dump to `backups/`. That folder is git-ignored, which matters because `make push` runs `git add -A`.
+
+### 4. Remove the streaming endpoint
+A working version would need streaming support for six providers, and no client asks for it. It can return later as a `POST` endpoint.
+
+### 5. Map provider errors in the advisor router
+`ValueError` becomes 400 and `RuntimeError` becomes 502, as `/trading/analyze` already does. `httpx.TimeoutException` becomes 504 and other `httpx` transport errors become 502, both with fixed messages. The advisor page already displays the `detail` field.
+
+### 6. Limited concurrency inside the batch price call
+`_get_batch_equity_prices` uses `asyncio.gather` with a semaphore of 6, the limit already used for historical prices. Price fetching does not touch the database session, so this is safe.
+
+### 7. Page types are reordered, not restricted
+`borsa_type_segments` returns the suggested type followed by the others. The asset name is passed along in the existing `symbol_meta`. The type that worked is remembered per process instead of per request, and the Borsa chart token is kept the same way.
+
+### 8. One shared HTTP client, passed in explicitly
+`shared/http.py` provides the client for the API process, closed at shutdown. `MarketDataService` and `FXService` accept an optional `http` argument:
+
+- **Given a client:** they use it, and `close()` leaves it open.
+- **Without one:** they create and close their own, as today. Workers, scripts and existing tests keep working.
+
+Code that runs inside API requests passes the shared client. Service objects stay per request, so the FX session cache cannot grow without limit.
+
+### 9. API tests use Postgres and skip without it
+The models use Postgres-only types, so SQLite is not an option. Tests run when `TEST_DATABASE_URL` is set and are skipped otherwise. They refuse a database whose name does not end in `_test`, build the schema with Alembic, and replace the cache and price providers with fakes.
+
+### 10. One CI workflow with two jobs
+- **Backend:** Python 3.14 and Postgres 16; installs `backend/requirements.txt`, applies migrations, runs `alembic check`, then all tests. CI fails if the database tests are skipped.
+- **Frontend:** Node 20, `npm install`, type check.
+
+The workflow has read-only permissions and uses no secrets.
+
+## Risks / Trade-offs
+
+- [An existing installation stops at startup after updating] → The message contains the exact commands, and the README covers both cases.
+- [The recorded revision is stamped on a schema that differs] → The instructions run `alembic check` right after stamping and say to restore the backup if it reports differences.
+- [More simultaneous requests trigger provider rate limits] → The limit of 6 matches existing use, and stored prices remain the fallback.
+- [Trying more page types slows down bonds that have no page] → No worse than today, when live pricing already tries all types.
+- [CI installs change over time without a lock file] → Accepted for now; committing the lock file is a separate decision.
+
+## Migration Plan
+
+1. Run `make database_backup`.
+2. Check the recorded revision. If the database has tables but no revision, stamp `20261218_01` and run `alembic check`.
+3. Deploy, run `make database_upgrade`, and start the stack.
+
+**Rollback:** restore the previous code. This change adds no schema difference for databases already at `20261218_01`.

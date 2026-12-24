@@ -26,6 +26,7 @@ from config import get_settings
 from shared.assets import get_or_create_asset
 from shared.models import Account, ApiCredential, Transaction
 from shared.cache import cache_invalidate_user
+from shared.crypto import decrypt_secret
 from services.kraken_utils import detect_ledger_conversion_refs
 
 logger = logging.getLogger(__name__)
@@ -112,8 +113,8 @@ class KrakenConnector:
         user_id: str,
         recent_only: bool = False,
     ) -> dict:
-        api_key = self._decrypt(credential.encrypted_api_key)
-        api_secret = self._decrypt(credential.encrypted_api_secret)
+        api_key = decrypt_secret(credential.encrypted_api_key, credential.encryption_key_id)
+        api_secret = decrypt_secret(credential.encrypted_api_secret, credential.encryption_key_id)
 
         imported = 0
         errors = []
@@ -528,13 +529,6 @@ class KrakenConnector:
         # Fallback: return as-is
         return cls._normalize_asset(pair), "USD"
 
-    @staticmethod
-    def _decrypt(encrypted: Optional[bytes]) -> str:
-        """Placeholder: in production, use KMS envelope decryption."""
-        if not encrypted:
-            return ""
-        return encrypted.decode("utf-8", errors="replace")
-
 
 class CoinbaseConnector:
     """Coinbase Advanced Trade API connector."""
@@ -545,8 +539,8 @@ class CoinbaseConnector:
         self.http = http
 
     async def sync(self, account: Account, credential: ApiCredential, user_id: str) -> dict:
-        api_key = self._decrypt(credential.encrypted_api_key)
-        api_secret = self._decrypt(credential.encrypted_api_secret)
+        api_key = decrypt_secret(credential.encrypted_api_key, credential.encryption_key_id)
+        api_secret = decrypt_secret(credential.encrypted_api_secret, credential.encryption_key_id)
 
         imported = 0
         fills = await self._fetch_fills(api_key, api_secret)
@@ -622,12 +616,6 @@ class CoinbaseConnector:
             "Content-Type": "application/json",
         }
 
-    @staticmethod
-    def _decrypt(encrypted: Optional[bytes]) -> str:
-        if not encrypted:
-            return ""
-        return encrypted.decode("utf-8", errors="replace")
-
 
 class BinanceConnector:
     """Binance REST API connector."""
@@ -638,8 +626,8 @@ class BinanceConnector:
         self.http = http
 
     async def sync(self, account: Account, credential: ApiCredential, user_id: str) -> dict:
-        api_key = self._decrypt(credential.encrypted_api_key)
-        api_secret = self._decrypt(credential.encrypted_api_secret)
+        api_key = decrypt_secret(credential.encrypted_api_key, credential.encryption_key_id)
+        api_secret = decrypt_secret(credential.encrypted_api_secret, credential.encryption_key_id)
 
         imported = 0
         # Fetch recent trades for common pairs
@@ -706,12 +694,6 @@ class BinanceConnector:
         asset = await get_or_create_asset(self.db, symbol, "USD", "CRYPTO")
         return asset.id
 
-    @staticmethod
-    def _decrypt(encrypted: Optional[bytes]) -> str:
-        if not encrypted:
-            return ""
-        return encrypted.decode("utf-8", errors="replace")
-
 
 class IBKRFlexConnector:
     """Interactive Brokers Flex Web Service connector."""
@@ -722,8 +704,8 @@ class IBKRFlexConnector:
         self.http = http
 
     async def sync(self, account: Account, credential: ApiCredential, user_id: str) -> dict:
-        flex_token = self._decrypt(credential.encrypted_access_token)
-        query_id = self._decrypt(credential.encrypted_api_key)
+        flex_token = decrypt_secret(credential.encrypted_access_token, credential.encryption_key_id)
+        query_id = decrypt_secret(credential.encrypted_api_key, credential.encryption_key_id)
 
         if not flex_token or not query_id:
             return {"imported": 0, "provider": "ibkr", "error": "Missing IBKR Flex token or query ID"}
@@ -781,10 +763,16 @@ class IBKRFlexConnector:
 
         raise Exception("IBKR Flex statement was not ready. Try again in a minute.")
 
+    @staticmethod
+    def _check_response(resp: httpx.Response) -> None:
+        # Not raise_for_status(): its message repeats the URL, which holds the Flex token
+        if not resp.is_success:
+            raise Exception(f"IBKR Flex request failed (HTTP {resp.status_code})")
+
     async def _send_request(self, flex_token: str, query_id: str) -> str:
         params = {"t": flex_token, "q": query_id, "v": "3"}
         resp = await self.http.get(f"{self.BASE_URL}/SendRequest", params=params, headers=self._headers())
-        resp.raise_for_status()
+        self._check_response(resp)
         root = ET.fromstring(resp.text)
 
         status = self._find_text(root, "Status")
@@ -801,7 +789,7 @@ class IBKRFlexConnector:
     async def _get_statement(self, flex_token: str, reference_code: str) -> Optional[str]:
         params = {"t": flex_token, "q": reference_code, "v": "3"}
         resp = await self.http.get(f"{self.BASE_URL}/GetStatement", params=params, headers=self._headers(), follow_redirects=True)
-        resp.raise_for_status()
+        self._check_response(resp)
 
         root = ET.fromstring(resp.text)
         status = self._find_text(root, "Status")
@@ -1097,12 +1085,6 @@ class IBKRFlexConnector:
         except ValueError:
             return datetime.now(timezone.utc)
 
-    @staticmethod
-    def _decrypt(encrypted: Optional[bytes]) -> str:
-        if not encrypted:
-            return ""
-        return encrypted.decode("utf-8", errors="replace")
-
 
 class PlaidConnector:
     """Plaid investment transactions connector."""
@@ -1113,7 +1095,7 @@ class PlaidConnector:
         self.http = http
 
     async def sync(self, account: Account, credential: ApiCredential, user_id: str) -> dict:
-        access_token = self._decrypt(credential.encrypted_access_token)
+        access_token = decrypt_secret(credential.encrypted_access_token, credential.encryption_key_id)
 
         transactions = await self._fetch_investment_transactions(access_token)
         imported = 0
@@ -1199,9 +1181,3 @@ class PlaidConnector:
             cusip=security_data.get("cusip"),
         )
         return asset.id
-
-    @staticmethod
-    def _decrypt(encrypted: Optional[bytes]) -> str:
-        if not encrypted:
-            return ""
-        return encrypted.decode("utf-8", errors="replace")

@@ -59,8 +59,7 @@ Prerequisites: Docker and Docker Compose.
 ```bash
 git clone https://github.com/miladtm94/Investment-Portfolio-Tracker
 cd Investment-Portfolio-Tracker
-cp .env.example .env
-make serve
+make serve   # creates .env with random secrets on the first run
 ```
 
 Open the app at [http://localhost:3000](http://localhost:3000).
@@ -79,16 +78,62 @@ make stop          # stop services
 make dev-local     # run backend and frontend locally against Docker Postgres/Redis
 ```
 
-Minimum `.env` values:
+Minimum `.env` values, if you write the file yourself:
 
 ```env
 POSTGRES_DB=investment_platform
-JWT_SECRET_KEY=change-me-min-32-chars
-ENCRYPTION_KEY=32-char-string-here!!
+DATABASE_URL=postgresql+asyncpg://invest:investpass@postgres:5432/investment_platform
+# Two different values, each from: openssl rand -hex 32
+JWT_SECRET_KEY=
+ENCRYPTION_KEY=
 
 # Optional: add at least one AI provider key
 GEMINI_API_KEY=your-key
 # or ANTHROPIC_API_KEY / OPENAI_API_KEY / MISTRAL_API_KEY
+```
+
+The backend does not start while `JWT_SECRET_KEY` or `ENCRYPTION_KEY` is missing, shorter than 32 characters, or an example value.
+
+Postgres, Redis and Flower are reachable from this machine only. Set `INFRA_BIND_HOST` to another address to connect from elsewhere; this exposes them to that network.
+
+### Upgrading: encrypted broker credentials
+
+Broker and exchange credentials used to be stored in plaintext. They are now encrypted with `ENCRYPTION_KEY`, and accounts connected earlier stop syncing until the migration has run.
+
+1. Back up the database outside the repository:
+
+   ```bash
+   docker compose up -d --wait postgres
+   docker compose exec -T postgres pg_dump -U invest investment_platform > ../investiq-backup.sql
+   ```
+
+2. Set `ENCRYPTION_KEY` in `.env` to the output of `openssl rand -hex 32`, and do the same for `JWT_SECRET_KEY` if it is an example value (this logs everyone out). Keep a copy of `ENCRYPTION_KEY` away from the database backups: without it, saved credentials cannot be recovered and accounts must be reconnected.
+
+3. Check the recorded database revision:
+
+   ```bash
+   docker compose run --rm backend python -m alembic current
+   ```
+
+   If it shows no revision, the tables were created by the application at startup. Record the revision that matches them before continuing:
+
+   ```bash
+   docker compose run --rm backend python -m alembic stamp 20261218_01
+   ```
+
+4. Encrypt the credentials and restart with the new port settings:
+
+   ```bash
+   docker compose run --rm backend python -m alembic upgrade head
+   make serve
+   ```
+
+5. Sync a connected account to confirm it works. Then replace the API keys at your brokers and delete old database dumps, including the one from step 1: they contain the previous keys in plaintext.
+
+To go back, run the downgrade with the same `ENCRYPTION_KEY` **before** restoring the previous code, which cannot read encrypted credentials:
+
+```bash
+docker compose run --rm backend python -m alembic downgrade 20261218_01
 ```
 
 ### Mistral notes

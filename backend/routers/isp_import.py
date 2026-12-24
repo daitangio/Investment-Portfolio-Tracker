@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from shared.auth import get_current_user
+from shared.auth import get_current_user, get_owned_account
 from shared.models import Transaction, User
 from services.isp_portfolio_import import (
     SOURCE,
@@ -107,6 +107,7 @@ async def upload_patrimonio(
 
     existing_hashes: set[str] = set()
     if account_id:
+        await get_owned_account(db, current_user.id, account_id)
         result = await db.execute(
             select(Transaction.import_hash).where(
                 Transaction.account_id == account_id,
