@@ -18,7 +18,6 @@ DATABASE_URL ?= postgresql+asyncpg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@local
 REDIS_URL ?= redis://localhost:$(REDIS_PORT)/0
 CELERY_BROKER_URL ?= redis://localhost:$(REDIS_PORT)/1
 NEXT_PUBLIC_API_URL ?= http://localhost:$(BACKEND_PORT)
-NEXTAUTH_URL ?= http://localhost:$(FRONTEND_PORT)
 
 APP_URL := http://localhost:$(FRONTEND_PORT)
 PYTHON := ./.venv/bin/python
@@ -103,8 +102,6 @@ backend: ensure-env infra backend-install ## Run backend locally using root .env
 frontend: ensure-env frontend-install ## Run frontend locally using root .env
 	cd frontend && \
 	NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)" \
-	NEXTAUTH_URL="$(NEXTAUTH_URL)" \
-	NEXTAUTH_SECRET="$(NEXTAUTH_SECRET)" \
 	npm run dev -- --port $(FRONTEND_PORT)
 
 dev-local: ensure-env infra ## Run backend and frontend locally from one command

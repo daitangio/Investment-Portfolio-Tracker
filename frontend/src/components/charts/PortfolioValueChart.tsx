@@ -241,7 +241,6 @@ export function PortfolioValueChart({
 
   const chartData = data?.data ?? [];
   const benchmarks = data ? data.benchmarks ?? [] : DEFAULT_BENCHMARKS;
-  const activeBenchmarks = benchmarks.filter((b) => visibleBenchmarks[b.key] !== false);
   const startVal = chartData[0]?.value ?? 0;
   const endVal = chartData[chartData.length - 1]?.value ?? 0;
   const change = endVal - startVal;
@@ -440,12 +439,14 @@ export function PortfolioValueChart({
                 dot={false}
                 activeDot={{ r: 5, fill: PORTFOLIO_COLOR, stroke: "#dbeafe", strokeWidth: 1 }}
               />
-              {activeBenchmarks.map((benchmark) => {
+              {/* hidden, not removed: Recharts lists series in the order they were added */}
+              {benchmarks.map((benchmark) => {
                 const style = benchmarkStyle(benchmark.key);
                 return (
                   <Line
                     key={benchmark.key}
                     type="monotone"
+                    hide={visibleBenchmarks[benchmark.key] === false}
                     dataKey={benchmark.key}
                     name={benchmark.label}
                     stroke={style.color}

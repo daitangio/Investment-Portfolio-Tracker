@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Next.js](https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
@@ -78,6 +78,10 @@ make stop          # stop services
 make dev-local     # run backend and frontend locally against Docker Postgres/Redis
 ```
 
+After an update that changes the frontend packages (`frontend/package-lock.json`), run `make clean-rebuild`. `make rebuild` is not enough: the installed packages live in a Docker volume, which keeps the old versions. Your database is not affected.
+
+To add or upgrade a package, run `npm install <package>` in `frontend/` and commit `package.json` and `package-lock.json` together.
+
 Minimum `.env` values, if you write the file yourself:
 
 ```env
@@ -111,7 +115,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://invest:investpass@localhost:15432/investi
 
 Adjust user, password and port to your `.env`. The tests erase this database, so they refuse any name that does not end in `_test`.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs all backend tests, the migration checks and the frontend type check on every pull request and every push to `main`. It needs no secrets.
+GitHub Actions (`.github/workflows/ci.yml`) runs all backend tests, the migration checks, and the frontend build, type check and vulnerability check (`npm audit`, high and critical only) on every pull request and every push to `main`. It needs no secrets. Dependabot (`.github/dependabot.yml`) proposes frontend package updates every week.
 
 ### Database upgrades
 
@@ -228,7 +232,7 @@ You can use local models without a hosted API key.
 
 | Layer       | Technology                                           |
 | ----------- | ---------------------------------------------------- |
-| Frontend    | Next.js 15, TypeScript, Tailwind CSS, TanStack Query |
+| Frontend    | Next.js 16, TypeScript, Tailwind CSS, TanStack Query |
 | Backend     | Python 3.14, FastAPI, SQLAlchemy async               |
 | Data        | PostgreSQL, Redis                                    |
 | Market Data | Yahoo Finance, CoinGecko, provider fallbacks         |

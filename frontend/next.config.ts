@@ -2,14 +2,18 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   typedRoutes: true,
-  async rewrites() {
-    return [
-      {
-        source: "/api/backend/:path*",
-        destination: `${process.env.NEXT_PUBLIC_API_URL}/api/:path*`,
-      },
-    ];
-  },
+  // `next dev` trusts only localhost unless other hosts are listed
+  allowedDevOrigins: [
+    "127.0.0.1",
+    ...(process.env.CORS_ORIGINS ?? "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+      .map((origin) => new URL(origin).hostname),
+  ],
+  // Both write an AGENTS.md into this folder
+  agentRules: false,
+  experimental: { agentUpgrade: false },
 };
 
 export default nextConfig;

@@ -50,9 +50,10 @@ private/
 # Local data samples
 samples/
 
-# Frontend lock file (avoids noise for contributors using different package managers)
-frontend/package-lock.json
+# The frontend uses npm: package-lock.json is committed, other lock files are not
 frontend/yarn.lock
+# Written by Next.js, with different content for dev and build
+frontend/next-env.d.ts
 
 # Logs
 

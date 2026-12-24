@@ -16,7 +16,7 @@
 
 ## Project
 
-InvestIQ — self-hosted portfolio tracker for equities, ETFs, bonds, and crypto, built with Italian investors in mind (EUR reporting base, Italy tax rules). Monorepo: FastAPI backend, Next.js 15 frontend, Docker Compose + Postgres/Redis. `taic/` is a git submodule (devcontainer + agent tooling) — do not modify it and ignore it.
+InvestIQ — self-hosted portfolio tracker for equities, ETFs, bonds, and crypto, built with Italian investors in mind (EUR reporting base, Italy tax rules). Monorepo: FastAPI backend, Next.js 16 frontend, Docker Compose + Postgres/Redis. `taic/` is a git submodule (devcontainer + agent tooling) — do not modify it and ignore it.
 
 ## Commands
 
@@ -26,6 +26,7 @@ The root `Makefile` wraps everything; the root `.env` is the single source of co
 make serve          # start all Docker services (backend, frontend, postgres, redis, celery)
 make restart        # restart backend + frontend containers
 make rebuild        # rebuild images with cache
+make clean-rebuild  # rebuild without cache; needed after package-lock.json changes
 make logs           # tail all container logs (logs-backend / logs-frontend)
 make stop           # stop all services
 
@@ -46,7 +47,7 @@ Run a single backend test:
 cd backend && ../.venv/bin/python -m pytest tests/test_portfolio_currency.py::TestClassName::test_name -q
 ```
 
-Backend tests are plain `unittest` + `unittest.mock` with fake DB session objects (`_FakeDb` etc. inline in test files) — they need no live database. The exception is `tests/test_api_database.py` (login and data ownership over HTTP): it runs only when `TEST_DATABASE_URL` names a database ending in `_test`, which it erases (see Tests in `README.md`). New endpoints that return or change user data belong there. CI (`.github/workflows/ci.yml`) runs everything, plus `alembic upgrade head`, `alembic check` and the frontend type check. Seed scripts in `scripts/` and `backend/scripts/` populate dev data.
+Backend tests are plain `unittest` + `unittest.mock` with fake DB session objects (`_FakeDb` etc. inline in test files) — they need no live database. The exception is `tests/test_api_database.py` (login and data ownership over HTTP): it runs only when `TEST_DATABASE_URL` names a database ending in `_test`, which it erases (see Tests in `README.md`). New endpoints that return or change user data belong there. CI (`.github/workflows/ci.yml`) runs everything, plus `alembic upgrade head`, `alembic check`, and the frontend build, type check and `npm audit --audit-level=high`. Dependabot proposes npm updates weekly. Seed scripts in `scripts/` and `backend/scripts/` populate dev data.
 
 Local ports: frontend 3000, backend 8010 (API docs at `http://localhost:8010/docs`), Postgres 15432, Redis 16379, Flower 5555. Container-to-container traffic uses standard internal ports; the host ports only avoid clashes.
 
@@ -69,7 +70,7 @@ Layered: `routers/` (thin HTTP layer, wired in `main.py` under `/api/v1/*`) → 
 
 ### Frontend (`frontend/`)
 
-Next.js 15 App Router, TypeScript, Tailwind, TanStack Query, Recharts.
+Next.js 16 App Router, TypeScript, Tailwind, TanStack Query, Recharts.
 
 - `app/dashboard/` has nested routes for: advisor, analysis, import, markets, tax, transactions, watchlist. The main dashboard view (`page.tsx`) displays analytics and portfolio overview.
 - **Auth**: JWT stored in localStorage (`access_token`), injected by the axios interceptor in `lib/api/client.ts`; 401/403 redirects to `/login`. Display currency persists as `display_currency` in localStorage (`lib/context/CurrencyContext.tsx`, defaults EUR) — the type is `"EUR" | "USD" | "AUD"`.

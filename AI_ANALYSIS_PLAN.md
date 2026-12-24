@@ -152,7 +152,7 @@ sentiment scoring — no extra Docker dependency beyond what's already there.
 
 ```
 We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
-Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
+Next.js 16 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-3 and 4.2 are complete (indicators, news/macro, multi-agent, chart patterns).
 I need to implement Phase 4.1: FinBERT neural sentiment scoring.
@@ -289,7 +289,7 @@ similar = await find_similar_setups(db, current_embedding, user_id, limit=3)
 
 ```
 We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
-Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
+Next.js 16 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-4.2 and 5.1/5.2 are complete (full multi-agent pipeline + analysis history UI).
 I need to implement Phase 5.3: pgvector RAG for similar-setup retrieval.
@@ -336,7 +336,7 @@ Accumulates via Phase 5.2 outcome tracking — realistically 3-6 months of activ
 
 ```
 We are building InvestIQ — a EUR-native investment intelligence platform (FastAPI backend,
-Next.js 15 frontend, PostgreSQL + Redis via Docker Compose).
+Next.js 16 frontend, PostgreSQL + Redis via Docker Compose).
 
 Phases 1-5 are complete. We have accumulated enough labeled analysis outcomes in the DB.
 I need to prepare and run a fine-tuning job to create a custom trading analysis model.
