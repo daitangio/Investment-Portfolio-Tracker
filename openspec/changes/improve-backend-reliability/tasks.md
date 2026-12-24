@@ -35,14 +35,14 @@
 
 ## 6. API tests and CI
 
-- [ ] 6.1 Add the database test setup that uses `TEST_DATABASE_URL`, refuses names not ending in `_test`, and skips when unset; verify `make test` passes without a database and reports the skipped tests.
-- [ ] 6.2 Add API tests for registration, login, wrong password, expired and altered tokens, and a deactivated user; verify they pass against a disposable Postgres.
-- [ ] 6.3 Add two-user tests for accounts, transactions, advisor conversations and saved analyses, covering read, change and delete where available; verify that removing one ownership filter temporarily makes a test fail.
-- [ ] 6.4 Add `.github/workflows/ci.yml` as described in design.md, using current versions of the official actions; verify the backend steps pass in a clean Python 3.14 environment with only `backend/requirements.txt` installed, adding any missing test dependency.
-- [ ] 6.5 Document the test database and CI in `README.md` and `AGENTS.md`; verify the documented local command runs the database tests.
+- [x] 6.1 Add the database test setup that uses `TEST_DATABASE_URL`, refuses names not ending in `_test`, and skips when unset; verify `make test` passes without a database and reports the skipped tests.
+- [x] 6.2 Add API tests for registration, login, wrong password, expired and altered tokens, and a deactivated user; verify they pass against a disposable Postgres.
+- [x] 6.3 Add two-user tests for accounts, transactions, advisor conversations and saved analyses, covering read, change and delete where available; verify that removing one ownership filter temporarily makes a test fail.
+- [x] 6.4 Add `.github/workflows/ci.yml` as described in design.md, using current versions of the official actions; verify the backend steps pass in a clean Python 3.14 environment with only `backend/requirements.txt` installed, adding any missing test dependency.
+- [x] 6.5 Document the test database and CI in `README.md` and `AGENTS.md`; verify the documented local command runs the database tests.
 
 ## 7. Integration checks
 
-- [ ] 7.1 Run `make test`, `make type-check` and `openspec validate improve-backend-reliability --strict`; verify all pass.
-- [ ] 7.2 Human task: back up and upgrade the real installation, open the dashboard and advisor, and confirm that holdings and prices look right before committing.
+- [x] 7.1 Run `make test`, `make type-check` and `openspec validate improve-backend-reliability --strict`; verify all pass.
+- [x] 7.2 Human task: back up and upgrade the real installation, open the dashboard and advisor, and confirm that holdings and prices look right before committing.
 - [ ] 7.3 Human task: push the branch and confirm that both CI jobs pass on GitHub.

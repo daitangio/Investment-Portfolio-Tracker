@@ -96,6 +96,23 @@ The backend does not start while `JWT_SECRET_KEY` or `ENCRYPTION_KEY` is missing
 
 Postgres, Redis and Flower are reachable from this machine only. Set `INFRA_BIND_HOST` to another address to connect from elsewhere; this exposes them to that network.
 
+### Tests
+
+`make test` needs no database and reports the database tests as skipped. They check login and that users cannot reach each other's data. To run them too, create a separate database once:
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" investiq_test'
+```
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://invest:investpass@localhost:15432/investiq_test make test
+```
+
+Adjust user, password and port to your `.env`. The tests erase this database, so they refuse any name that does not end in `_test`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs all backend tests, the migration checks and the frontend type check on every pull request and every push to `main`. It needs no secrets.
+
 ### Database upgrades
 
 An empty database is set up at the first start. An existing one is never changed silently: when an update needs a newer schema, the backend stops and says so in `make logs-backend`. Then run:
