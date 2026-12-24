@@ -7,11 +7,19 @@ Defines how the backend talks to external price and exchange-rate providers so t
 ## ADDED Requirements
 
 ### Requirement: Holdings are priced concurrently
-The system SHALL request prices that are not cached concurrently, with at most 6 holdings in progress per portfolio request.
+The system SHALL request prices that are not cached concurrently, with at most 6 holdings in progress per portfolio request. Of these, at most 2 SHALL be requesting a price page from Borsa Italiana at the same time.
 
 #### Scenario: Several uncached holdings
-- **WHEN** a portfolio with 12 uncached holdings is priced and each provider call takes one second
+- **WHEN** a portfolio with 12 uncached holdings, none of them priced from Borsa Italiana, is priced and each provider call takes one second
 - **THEN** pricing takes about two seconds rather than twelve
+
+#### Scenario: Holdings priced from Borsa Italiana
+- **WHEN** a portfolio with 12 uncached bonds, funds and Italian shares is priced
+- **THEN** never more than 2 Borsa Italiana price pages are requested at the same time
+
+#### Scenario: Borsa Italiana refuses a request
+- **WHEN** Borsa Italiana answers one request with HTTP 429
+- **THEN** that holding uses the existing fallbacks and the other holdings are still priced
 
 #### Scenario: One provider call fails
 - **WHEN** the price of one holding cannot be fetched
@@ -23,13 +31,6 @@ The system SHALL treat provider keys left at their `.env.example` values as miss
 #### Scenario: Example Polygon key
 - **WHEN** a price is requested while the Polygon key still has its example value
 - **THEN** Polygon is not called and the next provider is used
-
-### Requirement: Allocation does not need price history
-The allocation endpoint SHALL compute its response from current holdings without requesting historical prices or benchmark data.
-
-#### Scenario: Allocation request
-- **WHEN** the allocation endpoint is called
-- **THEN** no historical price is requested and the response has the same fields and values as before
 
 ### Requirement: Provider connections are reused and released
 API requests SHALL reuse connections to price and exchange-rate providers, and the backend SHALL close them at shutdown.

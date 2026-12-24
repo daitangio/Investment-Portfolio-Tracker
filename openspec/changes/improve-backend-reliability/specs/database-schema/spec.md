@@ -17,6 +17,10 @@ Applying all migrations to an empty database SHALL succeed and produce exactly t
 - **WHEN** a database at any existing revision is upgraded to the latest
 - **THEN** the upgrade succeeds and the comparison finds no differences
 
+#### Scenario: Leftover tables
+- **WHEN** a database that still has the unused `tax_lots` table is upgraded to the latest revision
+- **THEN** the table is removed, all other data is unchanged, and the comparison finds no differences
+
 ### Requirement: Empty databases are set up at startup
 The backend SHALL apply all migrations at startup when the database contains no tables.
 
@@ -33,7 +37,11 @@ The backend SHALL refuse to start when an existing database is not at the latest
 
 #### Scenario: Tables without a recorded revision
 - **WHEN** the backend starts on a database that has tables but no recorded revision
-- **THEN** startup fails with instructions for verifying the schema and recording its revision, and the database is unchanged
+- **THEN** startup fails with instructions for backing up, recording the revision, upgrading and then verifying the schema, and the database is unchanged
+
+#### Scenario: Recording a revision does not skip encryption
+- **WHEN** the operator follows those instructions on a database with broker credentials in plaintext
+- **THEN** the credentials are encrypted and the schema comparison finds no differences
 
 ### Requirement: Backup and upgrade commands
 The project SHALL provide one command to back up the database and one to upgrade it, both usable while the backend cannot start. Backups SHALL be excluded from version control.
