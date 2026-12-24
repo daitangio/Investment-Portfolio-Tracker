@@ -17,4 +17,4 @@
 ## 3. Integration checks
 
 - [x] 3.1 Run `make lint`, `make type-check`, `npm audit` and `openspec validate add-frontend-linter --strict`; verify all pass.
-- [ ] 3.2 Human task: in the browser, send an advisor message and check that the chat scrolls to it and to the answer; add a searched asset and a watchlist entry on the markets page; prefill a payout on the transactions page; and check that the holdings table is unchanged.
+- [x] 3.2 Human task: in the browser, send an advisor message and check that the chat scrolls to it and to the answer; add a searched asset and a watchlist entry on the markets page; prefill a payout on the transactions page; and check that the holdings table is unchanged.
